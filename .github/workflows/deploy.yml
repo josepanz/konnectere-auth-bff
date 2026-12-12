@@ -62,6 +62,6 @@ jobs:
           esac
           cd "k8s/overlays/$overlay"
           kubectl kustomize . >/dev/null
-          kustomize edit set image "app=ghcr.io/${{ github.repository }}:${{ inputs.version }}"
+          kustomize edit set image "konnectere-auth-bff=ghcr.io/${{ github.repository }}:${{ inputs.version }}"
           kubectl apply -k .
           kubectl rollout status -k . --timeout=180s
