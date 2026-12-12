@@ -14,3 +14,5 @@
 - Persistencia detrás del puerto `AuthRepository` (Prisma en runtime, memoria en tests).
 - Capas: controllers -> `AuthService` -> (providers, permissions, identities, session store, events). Los controllers
   no contienen lógica de negocio.
+- Toda respuesta lleva `X-Service-Version` (versión del `package.json`): se agrega con `serviceVersionMiddleware`
+  de `@konnectere/bff-kit` en `configureApp`. No reimplementar a mano.
