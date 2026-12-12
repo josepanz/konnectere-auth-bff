@@ -13,9 +13,13 @@ import {
   SessionModule,
   type RedisLike,
 } from '@konnectere/bff-kit';
-import { randomUUID } from 'node:crypto';
-import type { IncomingMessage } from 'node:http';
 import { LoggerModule } from 'nestjs-pino';
+import {
+  pinoHttpOptions,
+  providerRegistryFactory,
+  sessionModuleOptions,
+  throttlerOptions,
+} from './app.module-options.js';
 import { AdminRepository } from './admin/admin.repository.js';
 import { AdminService } from './admin/admin.service.js';
 import { InternalRbacController } from './admin/internal-rbac.controller.js';
@@ -24,23 +28,17 @@ import { PrismaAdminRepository } from './admin/prisma-admin.repository.js';
 import { SessionRevoker } from './admin/session-revoker.js';
 import { AuthController } from './auth/auth.controller.js';
 import { AuthService } from './auth/auth.service.js';
+import { SessionPermissions } from './auth/session-permissions.js';
 import { IdentityService } from './auth/identity.service.js';
 import { LoginStateService } from './auth/login-state.service.js';
 import { APP_CONFIG, type AppConfig, loadConfig } from './config/app-config.js';
-import type { OidcProviderConfig, LocalProviderConfig } from './config/providers-config.js';
 import { LoginEventsService } from './events/login-events.service.js';
 import { MeController } from './events/me.controller.js';
 import { HealthController } from './health/health.controller.js';
 import { HTTP_FETCH, PermissionsService } from './permissions/permissions.service.js';
-import {
-  LocalProvider,
-  LogNotifier,
-  Notifier,
-  PasswordService,
-} from './providers/local.provider.js';
+import { LogNotifier, Notifier, PasswordService } from './providers/local.provider.js';
 import { OidcPortFactory, OpenIdClientPortFactory } from './providers/oidc.port.js';
-import { OidcProvider } from './providers/oidc.provider.js';
-import { ProviderRegistry, type ProviderFactory } from './providers/provider.registry.js';
+import { ProviderRegistry } from './providers/provider.registry.js';
 import { AuthRepository } from './repository/auth.repository.js';
 import {
   PRISMA_CLIENT,
@@ -55,89 +53,16 @@ export interface AppModuleOptions {
   redis?: RedisLike;
 }
 
-const REQUEST_ID = /^[A-Za-z0-9._-]{8,128}$/;
-
 @Module({})
 export class AppModule implements NestModule {
   static forRoot(options: AppModuleOptions = {}): DynamicModule {
     const config: AppConfig = loadConfig(options.env ?? process.env);
-    const session = config.session;
     return {
       module: AppModule,
       imports: [
-        LoggerModule.forRoot({
-          pinoHttp: {
-            level: config.logLevel,
-            // Nunca loguear tokens ni cookies.
-            redact: {
-              paths: [
-                'req.headers.cookie',
-                'req.headers.authorization',
-                'req.headers["x-csrf-token"]',
-                'res.headers["set-cookie"]',
-                '*.password',
-                '*.token',
-                '*.accessToken',
-                '*.refreshToken',
-                '*.idToken',
-              ],
-              censor: '[redacted]',
-            },
-            genReqId: (req: IncomingMessage) => {
-              const incoming = req.headers['x-request-id'];
-              const value = Array.isArray(incoming) ? incoming[0] : incoming;
-              const id = value && REQUEST_ID.test(value) ? value : randomUUID();
-              req.headers['x-request-id'] = id;
-              return id;
-            },
-            customProps: (req: IncomingMessage) => ({
-              requestId: req.headers['x-request-id'],
-            }),
-            serializers: {
-              req: (req: { id: string; method: string; url: string }) => ({
-                id: req.id,
-                method: req.method,
-                url: req.url.split('?')[0],
-              }),
-            },
-            ...(config.nodeEnv === 'development'
-              ? { transport: { target: 'pino-pretty', options: { singleLine: true } } }
-              : {}),
-          },
-        }),
-        SessionModule.forRoot(
-          session.strategy === 'jwt'
-            ? {
-                strategy: 'jwt',
-                serviceKeys: config.serviceKeys,
-                jwt: {
-                  keys: session.jwtKeys,
-                  ...(session.jwtActiveKid ? { activeKid: session.jwtActiveKid } : {}),
-                  ...(session.jwtMaxBytes ? { maxBytes: session.jwtMaxBytes } : {}),
-                },
-              }
-            : {
-                strategy: 'redis',
-                serviceKeys: config.serviceKeys,
-                ...(options.redis
-                  ? { redis: options.redis }
-                  : { redisUrl: session.redisUrl as string }),
-              },
-        ),
-        ThrottlerModule.forRoot([
-          { name: 'default', ttl: config.rateLimit.ttlMs, limit: config.rateLimit.max },
-          {
-            name: 'auth',
-            ttl: config.rateLimit.ttlMs,
-            limit: config.rateLimit.authMax,
-            // Más estricto sólo para login, callback y reset de contraseña.
-            skipIf: (context) => {
-              const req = context.switchToHttp().getRequest<{ path?: string; url?: string }>();
-              const path = req.path ?? req.url ?? '';
-              return !/\/(login|callback|password)(\/|$)/.test(path);
-            },
-          },
-        ]),
+        LoggerModule.forRoot({ pinoHttp: pinoHttpOptions(config) }),
+        SessionModule.forRoot(sessionModuleOptions(config, options.redis)),
+        ThrottlerModule.forRoot(throttlerOptions(config)),
         TerminusModule.forRoot({ errorLogStyle: 'json' }),
       ],
       controllers: [
@@ -173,39 +98,12 @@ export class AppModule implements NestModule {
         {
           provide: ProviderRegistry,
           inject: [OidcPortFactory, AuthRepository, PasswordService, Notifier],
-          useFactory: (
-            ports: OidcPortFactory,
-            repo: AuthRepository,
-            passwords: PasswordService,
-            notifier: Notifier,
-          ) => {
-            const factories: ProviderFactory[] = [
-              {
-                type: 'oidc',
-                create: (cfg) =>
-                  new OidcProvider(
-                    cfg as OidcProviderConfig,
-                    ports.create(cfg as OidcProviderConfig),
-                  ),
-              },
-              {
-                type: 'local',
-                create: (cfg) =>
-                  new LocalProvider(
-                    cfg as LocalProviderConfig,
-                    repo,
-                    passwords,
-                    notifier,
-                    config.passwordResetUrlTemplate,
-                  ),
-              },
-            ];
-            return new ProviderRegistry(config.providers, factories);
-          },
+          useFactory: providerRegistryFactory(config),
         },
         PermissionsService,
         IdentityService,
         LoginEventsService,
+        SessionPermissions,
         AuthService,
         SessionRevoker,
         AdminService,

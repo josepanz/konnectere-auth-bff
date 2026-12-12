@@ -134,90 +134,114 @@ function endpointConfig(get: Get, type: 'oidc' | 'local'): EndpointSourceConfig 
   };
 }
 
+type Ctx = { publicApiUrl: string; isProduction: boolean };
+type ProviderBase = BaseProviderConfig;
+
+function boolOr(get: Get, key: string, fallback: boolean): boolean {
+  return get(key) ? bool.parse(get(key)) : fallback;
+}
+
+function localProvider(base: ProviderBase, get: Get, prefix: string): LocalProviderConfig {
+  if (base.permissionsSource.includes('claims')) {
+    throw new ProviderConfigError(
+      `${prefix}PERMISSIONS_SOURCE: la fuente claims no aplica al proveedor local`,
+    );
+  }
+  return {
+    ...base,
+    type: 'local',
+    passwordMinLength: int.min(8).parse(get('PASSWORD_MIN_LENGTH') ?? '12'),
+    maxFailedAttempts: int.min(1).parse(get('MAX_FAILED_ATTEMPTS') ?? '5'),
+    lockoutMinutes: int.min(1).parse(get('LOCKOUT_MINUTES') ?? '15'),
+    resetTokenTtlMinutes: int.min(1).parse(get('RESET_TOKEN_TTL_MINUTES') ?? '30'),
+  } satisfies LocalProviderConfig;
+}
+
+function oidcClaims(get: Get): OidcProviderConfig['claims'] {
+  return {
+    subject: get('CLAIM_SUBJECT') ?? 'sub',
+    email: get('CLAIM_EMAIL') ?? 'email',
+    emailVerified: get('CLAIM_EMAIL_VERIFIED') ?? 'email_verified',
+    name: get('CLAIM_NAME') ?? 'name',
+    username: get('CLAIM_USERNAME') ?? 'preferred_username',
+    picture: get('CLAIM_PICTURE') ?? 'picture',
+  };
+}
+
+function oidcProvider(base: ProviderBase, get: Get, prefix: string, ctx: Ctx): OidcProviderConfig {
+  const required = (key: string): string => {
+    const value = get(key);
+    if (!value) throw new ProviderConfigError(`Falta ${prefix}${key}`);
+    return value;
+  };
+  const issuer = z.url().parse(required('ISSUER'));
+  const allowInsecure = boolOr(get, 'ALLOW_INSECURE', false);
+  if (ctx.isProduction && (allowInsecure || issuer.startsWith('http://'))) {
+    throw new ProviderConfigError(`${prefix}ISSUER debe ser https en producción`);
+  }
+  const permissionsClaimPath = get('PERMISSIONS_CLAIM_PATH');
+  if (base.permissionsSource.includes('claims') && !permissionsClaimPath) {
+    throw new ProviderConfigError(
+      `Falta ${prefix}PERMISSIONS_CLAIM_PATH (la fuente claims lo requiere)`,
+    );
+  }
+  const rolesClaimPath = get('ROLES_CLAIM_PATH');
+  const clientSecret = get('CLIENT_SECRET');
+  return {
+    ...base,
+    type: 'oidc',
+    issuer,
+    clientId: required('CLIENT_ID'),
+    ...(clientSecret ? { clientSecret } : {}),
+    redirectUri: get('REDIRECT_URI') ?? `${ctx.publicApiUrl}/api/auth/v1/callback/${base.id}`,
+    scopes: get('SCOPES') ?? 'openid profile email',
+    claims: oidcClaims(get),
+    ...(permissionsClaimPath ? { permissionsClaimPath } : {}),
+    ...(rolesClaimPath ? { rolesClaimPath } : {}),
+    endSession: boolOr(get, 'END_SESSION', true),
+    allowInsecure,
+  } satisfies OidcProviderConfig;
+}
+
+function parseProvider(
+  id: string,
+  env: Record<string, string | undefined>,
+  ctx: Ctx,
+): ProviderConfig {
+  const prefix = envPrefix(id);
+  const get: Get = (key) => {
+    const value = env[`${prefix}${key}`];
+    return value === undefined || value === '' ? undefined : value;
+  };
+  const type = z
+    .enum(['oidc', 'local'])
+    .parse(get('TYPE') ?? (id === 'local' ? 'local' : undefined));
+  const sources = parseSources(
+    get('PERMISSIONS_SOURCE'),
+    type === 'local' ? ['database'] : ['claims'],
+  );
+  const base: ProviderBase = {
+    id,
+    displayName: get('DISPLAY_NAME') ?? id,
+    icon: get('ICON') ?? (type === 'local' ? 'key' : id),
+    permissionsSource: sources,
+    linkByEmail: boolOr(get, 'LINK_BY_EMAIL', false),
+    ...(sources.includes('endpoint') ? { endpoint: endpointConfig(get, type) } : {}),
+  };
+  return type === 'local' ? localProvider(base, get, prefix) : oidcProvider(base, get, prefix, ctx);
+}
+
 /** Lee el bloque `AUTH_<ID>_*` de cada instancia listada en `AUTH_PROVIDERS`. */
 export function parseProviders(
   ids: string[],
   env: Record<string, string | undefined>,
-  ctx: { publicApiUrl: string; isProduction: boolean },
+  ctx: Ctx,
 ): ProviderConfig[] {
   const seen = new Set<string>();
   return ids.map((rawId) => {
     const id = idSchema.parse(rawId);
     if (seen.has(id)) throw new ProviderConfigError(`Proveedor duplicado: ${id}`);
     seen.add(id);
-    const prefix = envPrefix(id);
-    const get: Get = (key) => {
-      const value = env[`${prefix}${key}`];
-      return value === undefined || value === '' ? undefined : value;
-    };
-    const required = (key: string): string => {
-      const value = get(key);
-      if (!value) throw new ProviderConfigError(`Falta ${prefix}${key}`);
-      return value;
-    };
-    const type = z
-      .enum(['oidc', 'local'])
-      .parse(get('TYPE') ?? (id === 'local' ? 'local' : undefined));
-    const sources = parseSources(
-      get('PERMISSIONS_SOURCE'),
-      type === 'local' ? ['database'] : ['claims'],
-    );
-    const base = {
-      id,
-      displayName: get('DISPLAY_NAME') ?? id,
-      icon: get('ICON') ?? (type === 'local' ? 'key' : id),
-      permissionsSource: sources,
-      linkByEmail: get('LINK_BY_EMAIL') ? bool.parse(get('LINK_BY_EMAIL')) : false,
-      ...(sources.includes('endpoint') ? { endpoint: endpointConfig(get, type) } : {}),
-    };
-    if (type === 'local') {
-      if (sources.includes('claims')) {
-        throw new ProviderConfigError(
-          `${prefix}PERMISSIONS_SOURCE: la fuente claims no aplica al proveedor local`,
-        );
-      }
-      return {
-        ...base,
-        type,
-        passwordMinLength: int.min(8).parse(get('PASSWORD_MIN_LENGTH') ?? '12'),
-        maxFailedAttempts: int.min(1).parse(get('MAX_FAILED_ATTEMPTS') ?? '5'),
-        lockoutMinutes: int.min(1).parse(get('LOCKOUT_MINUTES') ?? '15'),
-        resetTokenTtlMinutes: int.min(1).parse(get('RESET_TOKEN_TTL_MINUTES') ?? '30'),
-      } satisfies LocalProviderConfig;
-    }
-    const issuer = z.url().parse(required('ISSUER'));
-    const allowInsecure = get('ALLOW_INSECURE') ? bool.parse(get('ALLOW_INSECURE')) : false;
-    if (ctx.isProduction && (allowInsecure || issuer.startsWith('http://'))) {
-      throw new ProviderConfigError(`${prefix}ISSUER debe ser https en producción`);
-    }
-    const permissionsClaimPath = get('PERMISSIONS_CLAIM_PATH');
-    if (sources.includes('claims') && !permissionsClaimPath) {
-      throw new ProviderConfigError(
-        `Falta ${prefix}PERMISSIONS_CLAIM_PATH (la fuente claims lo requiere)`,
-      );
-    }
-    const rolesClaimPath = get('ROLES_CLAIM_PATH');
-    const clientSecret = get('CLIENT_SECRET');
-    return {
-      ...base,
-      type,
-      issuer,
-      clientId: required('CLIENT_ID'),
-      ...(clientSecret ? { clientSecret } : {}),
-      redirectUri: get('REDIRECT_URI') ?? `${ctx.publicApiUrl}/api/auth/v1/callback/${id}`,
-      scopes: get('SCOPES') ?? 'openid profile email',
-      claims: {
-        subject: get('CLAIM_SUBJECT') ?? 'sub',
-        email: get('CLAIM_EMAIL') ?? 'email',
-        emailVerified: get('CLAIM_EMAIL_VERIFIED') ?? 'email_verified',
-        name: get('CLAIM_NAME') ?? 'name',
-        username: get('CLAIM_USERNAME') ?? 'preferred_username',
-        picture: get('CLAIM_PICTURE') ?? 'picture',
-      },
-      ...(permissionsClaimPath ? { permissionsClaimPath } : {}),
-      ...(rolesClaimPath ? { rolesClaimPath } : {}),
-      endSession: get('END_SESSION') ? bool.parse(get('END_SESSION')) : true,
-      allowInsecure,
-    } satisfies OidcProviderConfig;
+    return parseProvider(id, env, ctx);
   });
 }
