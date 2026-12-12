@@ -23,3 +23,9 @@ regexes = ['''SERVICE_API_KEYS''']
 [[allowlists]]
 description = "Credenciales de desarrollo con prefijo dev-only / DevOnly"
 regexes = ['''(?i)dev-?only[-\w]*''']
+
+# LOGIN_STATE_SECRET de desarrollo: base64 de un texto `dev-only-...` (el sello de la cookie de estado exige base64).
+# `ZGV2LW9ubHkt` es el base64 de `dev-only-`; los valores reales de qa/producción viven en secretos del clúster.
+[[allowlists]]
+description = "LOGIN_STATE_SECRET DEV ONLY en base64 (prefijo dev-only-)"
+regexes = ['''ZGV2LW9ubHkt''']
