@@ -1,3 +1,15 @@
+## [1.2.0](https://github.com/josepanz/konnectere-auth-bff/compare/v1.1.0...v1.2.0) (2026-12-12)
+
+### Features
+
+* X-Service-Version con serviceVersionMiddleware del bff-kit ([7b0671e](https://github.com/josepanz/konnectere-auth-bff/commit/7b0671e21e467c26025980cd8e14df465ad11af2))
+
+## [1.2.0-next.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.1.0...v1.2.0-next.1) (2026-12-12)
+
+### Features
+
+* X-Service-Version con serviceVersionMiddleware del bff-kit ([7b0671e](https://github.com/josepanz/konnectere-auth-bff/commit/7b0671e21e467c26025980cd8e14df465ad11af2))
+
 ## [1.2.0-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.1.0...v1.2.0-beta.1) (2026-12-12)
 
 ### Features
