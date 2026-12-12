@@ -1,14 +1,38 @@
-## [1.4.0-beta.3](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.0-beta.2...v1.4.0-beta.3) (2026-12-12)
+## [1.4.2](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.1...v1.4.2) (2026-12-12)
 
 ### Bug Fixes
 
 * **ci:** el deploy espera el Deployment en vez de rollout status -k ([6ee6283](https://github.com/josepanz/konnectere-auth-bff/commit/6ee628310382a3fe22c64282a6b806afd34d5bf2))
 
-## [1.4.0-beta.2](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.0-beta.1...v1.4.0-beta.2) (2026-12-12)
+## [1.4.2-next.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.1...v1.4.2-next.1) (2026-12-12)
+
+### Bug Fixes
+
+* **ci:** el deploy espera el Deployment en vez de rollout status -k ([6ee6283](https://github.com/josepanz/konnectere-auth-bff/commit/6ee628310382a3fe22c64282a6b806afd34d5bf2))
+
+## [1.4.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.0...v1.4.1) (2026-12-12)
 
 ### Bug Fixes
 
 * **k8s:** ServiceAccount del Deployment y del Job de migracion, y plantilla de GitLab actualizada ([4403ff4](https://github.com/josepanz/konnectere-auth-bff/commit/4403ff481c3309f16860367ed38b1e7bd1075709))
+
+## [1.4.1-next.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.0...v1.4.1-next.1) (2026-12-12)
+
+### Bug Fixes
+
+* **k8s:** ServiceAccount del Deployment y del Job de migracion, y plantilla de GitLab actualizada ([4403ff4](https://github.com/josepanz/konnectere-auth-bff/commit/4403ff481c3309f16860367ed38b1e7bd1075709))
+
+## [1.4.0](https://github.com/josepanz/konnectere-auth-bff/compare/v1.3.0...v1.4.0) (2026-12-12)
+
+### Features
+
+* **docker:** imagen mínima con targets runtime y migrate, migraciones como Job (ADR 0013) ([6cae258](https://github.com/josepanz/konnectere-auth-bff/commit/6cae25852b7f81927bbbb4178cbd71870bb72a54))
+
+## [1.4.0-next.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.3.0...v1.4.0-next.1) (2026-12-12)
+
+### Features
+
+* **docker:** imagen mínima con targets runtime y migrate, migraciones como Job (ADR 0013) ([6cae258](https://github.com/josepanz/konnectere-auth-bff/commit/6cae25852b7f81927bbbb4178cbd71870bb72a54))
 
 ## [1.4.0-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.3.0...v1.4.0-beta.1) (2026-12-12)
 
