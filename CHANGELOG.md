@@ -1,3 +1,9 @@
+## [1.1.0-dev.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.0.0...v1.1.0-dev.1) (2026-12-12)
+
+### Features
+
+* **admin:** API interna M2M de usuarios, roles, permisos y eventos de login ([f906510](https://github.com/josepanz/konnectere-auth-bff/commit/f906510a84731b27d39299e36f6c346752cb7eed))
+
 ## 1.0.0 (2026-12-12)
 
 ### Features
