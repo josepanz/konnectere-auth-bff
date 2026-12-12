@@ -1,3 +1,9 @@
+## [1.3.0-beta.3](https://github.com/josepanz/konnectere-auth-bff/compare/v1.3.0-beta.2...v1.3.0-beta.3) (2026-12-12)
+
+### Bug Fixes
+
+* **security:** runtime sin npm, corepack ni yarn (hallazgos de Trivy image en el tar de npm) ([616e9ee](https://github.com/josepanz/konnectere-auth-bff/commit/616e9eec18f78f77fb072ac031c05dc50663c04d))
+
 ## [1.3.0-beta.2](https://github.com/josepanz/konnectere-auth-bff/compare/v1.3.0-beta.1...v1.3.0-beta.2) (2026-12-12)
 
 ### Bug Fixes
