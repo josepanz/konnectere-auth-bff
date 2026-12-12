@@ -1,3 +1,15 @@
+## [1.4.0-next.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.3.0...v1.4.0-next.1) (2026-12-12)
+
+### Features
+
+* **docker:** imagen mínima con targets runtime y migrate, migraciones como Job (ADR 0013) ([6cae258](https://github.com/josepanz/konnectere-auth-bff/commit/6cae25852b7f81927bbbb4178cbd71870bb72a54))
+
+## [1.4.0-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.3.0...v1.4.0-beta.1) (2026-12-12)
+
+### Features
+
+* **docker:** imagen mínima con targets runtime y migrate, migraciones como Job (ADR 0013) ([6cae258](https://github.com/josepanz/konnectere-auth-bff/commit/6cae25852b7f81927bbbb4178cbd71870bb72a54))
+
 ## [1.3.0](https://github.com/josepanz/konnectere-auth-bff/compare/v1.2.3...v1.3.0) (2026-12-12)
 
 ### Features
