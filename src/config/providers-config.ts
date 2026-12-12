@@ -1,0 +1,223 @@
+import { z } from 'zod';
+
+/** Fuentes de permisos admitidas. `merged` = `claims,database`. */
+export const PERMISSION_SOURCES = ['claims', 'database', 'endpoint'] as const;
+export type PermissionSourceName = (typeof PERMISSION_SOURCES)[number];
+
+export interface EndpointSourceConfig {
+  /** URL con placeholders `{subject}`, `{email}`, `{provider}` (se codifican con encodeURIComponent). */
+  url: string;
+  method: 'GET' | 'POST';
+  auth: 'none' | 'bearer_user_token' | 'client_credentials';
+  /** Ruta simple (JSONPath reducido) a la lista de permisos en la respuesta. */
+  path: string;
+  /** Mapeo de nombres externos a `modulo:recurso.accion`. */
+  map: Record<string, string>;
+  timeoutMs: number;
+  retries: number;
+  ttlSeconds: number;
+  onFailure: 'deny' | 'fail_login';
+}
+
+interface BaseProviderConfig {
+  id: string;
+  displayName: string;
+  /** Ícono sugerido para la UI (nombre simple: `keycloak`, `google`, `microsoft`, `key`...). */
+  icon: string;
+  permissionsSource: PermissionSourceName[];
+  /** Vincula la identidad a un usuario existente con el mismo email verificado. */
+  linkByEmail: boolean;
+  endpoint?: EndpointSourceConfig;
+}
+
+export interface OidcProviderConfig extends BaseProviderConfig {
+  type: 'oidc';
+  issuer: string;
+  clientId: string;
+  clientSecret?: string;
+  redirectUri: string;
+  scopes: string;
+  claims: {
+    subject: string;
+    email: string;
+    emailVerified: string;
+    name: string;
+    username: string;
+    picture: string;
+  };
+  /** Ruta de los valores con formato de permiso dentro de los claims (id token + access token). */
+  permissionsClaimPath?: string;
+  /** Ruta de los roles informativos (`Session.roles`). */
+  rolesClaimPath?: string;
+  endSession: boolean;
+  allowInsecure: boolean;
+}
+
+export interface LocalProviderConfig extends BaseProviderConfig {
+  type: 'local';
+  passwordMinLength: number;
+  maxFailedAttempts: number;
+  lockoutMinutes: number;
+  resetTokenTtlMinutes: number;
+}
+
+export type ProviderConfig = OidcProviderConfig | LocalProviderConfig;
+
+export class ProviderConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ProviderConfigError';
+  }
+}
+
+const idSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9-]{0,31}$/, 'id inválido (a-z, 0-9, guion; máx. 32)');
+const bool = z.stringbool();
+const int = z.coerce.number().int();
+
+export function envPrefix(id: string): string {
+  return `AUTH_${id.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_`;
+}
+
+function parseSources(
+  raw: string | undefined,
+  fallback: PermissionSourceName[],
+): PermissionSourceName[] {
+  if (!raw) return fallback;
+  const names = raw
+    .split(',')
+    .map((n) => n.trim().toLowerCase())
+    .filter(Boolean)
+    .flatMap((n) => (n === 'merged' ? ['claims', 'database'] : [n]));
+  const unique = [...new Set(names)];
+  for (const name of unique) {
+    if (!(PERMISSION_SOURCES as readonly string[]).includes(name)) {
+      throw new ProviderConfigError(`PERMISSIONS_SOURCE desconocida: ${name}`);
+    }
+  }
+  return unique as PermissionSourceName[];
+}
+
+function parseMap(raw: string | undefined): Record<string, string> {
+  if (!raw) return {};
+  const parsed: unknown = JSON.parse(raw);
+  const schema = z.record(z.string(), z.string());
+  return schema.parse(parsed);
+}
+
+type Get = (key: string) => string | undefined;
+
+function endpointConfig(get: Get, type: 'oidc' | 'local'): EndpointSourceConfig {
+  const url = get('ENDPOINT_URL');
+  if (!url)
+    throw new ProviderConfigError('PERMISSIONS_SOURCE incluye endpoint pero falta ENDPOINT_URL');
+  const auth = z
+    .enum(['none', 'bearer_user_token', 'client_credentials'])
+    .parse(get('ENDPOINT_AUTH') ?? 'none');
+  if (type === 'local' && auth !== 'none') {
+    throw new ProviderConfigError('ENDPOINT_AUTH distinto de none sólo aplica a proveedores oidc');
+  }
+  return {
+    url,
+    method: z.enum(['GET', 'POST']).parse((get('ENDPOINT_METHOD') ?? 'GET').toUpperCase()),
+    auth,
+    path: get('ENDPOINT_PATH') ?? 'permissions',
+    map: parseMap(get('ENDPOINT_MAP')),
+    timeoutMs: int.min(100).parse(get('ENDPOINT_TIMEOUT_MS') ?? '3000'),
+    retries: int
+      .min(0)
+      .max(3)
+      .parse(get('ENDPOINT_RETRIES') ?? '1'),
+    ttlSeconds: int.min(0).parse(get('ENDPOINT_TTL_SECONDS') ?? '300'),
+    onFailure: z.enum(['deny', 'fail_login']).parse(get('ENDPOINT_ON_FAILURE') ?? 'deny'),
+  };
+}
+
+/** Lee el bloque `AUTH_<ID>_*` de cada instancia listada en `AUTH_PROVIDERS`. */
+export function parseProviders(
+  ids: string[],
+  env: Record<string, string | undefined>,
+  ctx: { publicApiUrl: string; isProduction: boolean },
+): ProviderConfig[] {
+  const seen = new Set<string>();
+  return ids.map((rawId) => {
+    const id = idSchema.parse(rawId);
+    if (seen.has(id)) throw new ProviderConfigError(`Proveedor duplicado: ${id}`);
+    seen.add(id);
+    const prefix = envPrefix(id);
+    const get: Get = (key) => {
+      const value = env[`${prefix}${key}`];
+      return value === undefined || value === '' ? undefined : value;
+    };
+    const required = (key: string): string => {
+      const value = get(key);
+      if (!value) throw new ProviderConfigError(`Falta ${prefix}${key}`);
+      return value;
+    };
+    const type = z
+      .enum(['oidc', 'local'])
+      .parse(get('TYPE') ?? (id === 'local' ? 'local' : undefined));
+    const sources = parseSources(
+      get('PERMISSIONS_SOURCE'),
+      type === 'local' ? ['database'] : ['claims'],
+    );
+    const base = {
+      id,
+      displayName: get('DISPLAY_NAME') ?? id,
+      icon: get('ICON') ?? (type === 'local' ? 'key' : id),
+      permissionsSource: sources,
+      linkByEmail: get('LINK_BY_EMAIL') ? bool.parse(get('LINK_BY_EMAIL')) : false,
+      ...(sources.includes('endpoint') ? { endpoint: endpointConfig(get, type) } : {}),
+    };
+    if (type === 'local') {
+      if (sources.includes('claims')) {
+        throw new ProviderConfigError(
+          `${prefix}PERMISSIONS_SOURCE: la fuente claims no aplica al proveedor local`,
+        );
+      }
+      return {
+        ...base,
+        type,
+        passwordMinLength: int.min(8).parse(get('PASSWORD_MIN_LENGTH') ?? '12'),
+        maxFailedAttempts: int.min(1).parse(get('MAX_FAILED_ATTEMPTS') ?? '5'),
+        lockoutMinutes: int.min(1).parse(get('LOCKOUT_MINUTES') ?? '15'),
+        resetTokenTtlMinutes: int.min(1).parse(get('RESET_TOKEN_TTL_MINUTES') ?? '30'),
+      } satisfies LocalProviderConfig;
+    }
+    const issuer = z.url().parse(required('ISSUER'));
+    const allowInsecure = get('ALLOW_INSECURE') ? bool.parse(get('ALLOW_INSECURE')) : false;
+    if (ctx.isProduction && (allowInsecure || issuer.startsWith('http://'))) {
+      throw new ProviderConfigError(`${prefix}ISSUER debe ser https en producción`);
+    }
+    const permissionsClaimPath = get('PERMISSIONS_CLAIM_PATH');
+    if (sources.includes('claims') && !permissionsClaimPath) {
+      throw new ProviderConfigError(
+        `Falta ${prefix}PERMISSIONS_CLAIM_PATH (la fuente claims lo requiere)`,
+      );
+    }
+    const rolesClaimPath = get('ROLES_CLAIM_PATH');
+    const clientSecret = get('CLIENT_SECRET');
+    return {
+      ...base,
+      type,
+      issuer,
+      clientId: required('CLIENT_ID'),
+      ...(clientSecret ? { clientSecret } : {}),
+      redirectUri: get('REDIRECT_URI') ?? `${ctx.publicApiUrl}/api/auth/v1/callback/${id}`,
+      scopes: get('SCOPES') ?? 'openid profile email',
+      claims: {
+        subject: get('CLAIM_SUBJECT') ?? 'sub',
+        email: get('CLAIM_EMAIL') ?? 'email',
+        emailVerified: get('CLAIM_EMAIL_VERIFIED') ?? 'email_verified',
+        name: get('CLAIM_NAME') ?? 'name',
+        username: get('CLAIM_USERNAME') ?? 'preferred_username',
+        picture: get('CLAIM_PICTURE') ?? 'picture',
+      },
+      ...(permissionsClaimPath ? { permissionsClaimPath } : {}),
+      ...(rolesClaimPath ? { rolesClaimPath } : {}),
+      endSession: get('END_SESSION') ? bool.parse(get('END_SESSION')) : true,
+      allowInsecure,
+    } satisfies OidcProviderConfig;
+  });
+}
