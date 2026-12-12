@@ -1,4 +1,5 @@
 # Plantilla Konnectere: CI para BFFs (NestJS). Copiada por scripts/sync-templates.mjs.
+# konnectere:keep (ajustado para este repo)
 name: CI
 
 on:
