@@ -1,6 +1,6 @@
 {
   "name": "konnectere-auth-bff",
-  "version": "0.0.0",
+  "version": "1.0.0-dev.1",
   "private": true,
   "description": "konnectere: BFF de autenticación OIDC con sesión en Redis y cookie httpOnly",
   "license": "MIT",

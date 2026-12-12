@@ -1,3 +1,4 @@
+# konnectere:keep (attest con continue-on-error: repos privados de usuario no soportan attestations)
 # Plantilla Konnectere: build y push de imagen a ghcr.io/josepanz/<repo> (invocada desde release.yml).
 name: Docker
 
@@ -69,6 +70,7 @@ jobs:
           secrets: |
             npm_token=${{ secrets.PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
       - uses: actions/attest-build-provenance@v2
+        continue-on-error: true
         with:
           subject-name: ghcr.io/${{ github.repository }}
           subject-digest: ${{ steps.build.outputs.digest }}
