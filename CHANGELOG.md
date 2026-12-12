@@ -1,3 +1,9 @@
+## [1.2.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.2.0...v1.2.1) (2026-12-12)
+
+### Bug Fixes
+
+* **ci:** actions a su último major (platform 1.3.3) ([522be5b](https://github.com/josepanz/konnectere-auth-bff/commit/522be5b4fac09e0aa31a8e4450b1e7e3367b362f))
+
 ## [1.2.1-next.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.2.0...v1.2.1-next.1) (2026-12-12)
 
 ### Bug Fixes
