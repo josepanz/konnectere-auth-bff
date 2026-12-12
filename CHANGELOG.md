@@ -1,4 +1,4 @@
-## [1.1.0-next.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.0.0...v1.1.0-next.1) (2026-12-12)
+## [1.1.0](https://github.com/josepanz/konnectere-auth-bff/compare/v1.0.0...v1.1.0) (2026-12-12)
 
 ### Features
 
