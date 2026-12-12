@@ -1,3 +1,9 @@
+## [1.3.0-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.2.3...v1.3.0-beta.1) (2026-12-12)
+
+### Features
+
+* **ci:** job security (gitleaks, Trivy, jscpd) y refactors para sonarjs y límites de tamaño ([dea38ec](https://github.com/josepanz/konnectere-auth-bff/commit/dea38ec2e2b8e12cdca083d68c5f1678e3ca590a))
+
 ## [1.2.3](https://github.com/josepanz/konnectere-auth-bff/compare/v1.2.2...v1.2.3) (2026-12-12)
 
 ### Bug Fixes
