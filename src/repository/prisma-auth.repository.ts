@@ -23,6 +23,12 @@ const userSelect = {
   lockedUntil: true,
 } satisfies Prisma.UserSelect;
 
+export function createPrismaClient(databaseUrl: string): PrismaClient {
+  return new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
+}
+
+export const PRISMA_CLIENT = Symbol('PRISMA_CLIENT');
+
 const lower = (value: string | null | undefined): string | null =>
   value ? value.trim().toLowerCase() : null;
 
@@ -30,9 +36,10 @@ const lower = (value: string | null | undefined): string | null =>
 export class PrismaAuthRepository extends AuthRepository implements OnModuleDestroy {
   private readonly prisma: PrismaClient;
 
-  constructor(databaseUrl: string) {
+  /** Acepta la URL de la base o un cliente compartido (ver `PRISMA_CLIENT`). */
+  constructor(source: string | PrismaClient) {
     super();
-    this.prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
+    this.prisma = typeof source === 'string' ? createPrismaClient(source) : source;
   }
 
   async onModuleDestroy(): Promise<void> {

@@ -1,3 +1,4 @@
+import { parseServiceApiKeys } from '@konnectere/bff-kit';
 import { z } from 'zod';
 import { parseProviders, type ProviderConfig } from './providers-config.js';
 
@@ -51,6 +52,9 @@ const envSchema = z.object({
   PASSWORD_RESET_URL_TEMPLATE: z.string().optional(),
 
   AUTH_PROVIDERS: z.string().default('local'),
+
+  // API interna M2M: id:sha256hex[,id:sha256hex]
+  SERVICE_API_KEYS: z.string().optional(),
 });
 
 export interface AppConfig {
@@ -81,6 +85,8 @@ export interface AppConfig {
   argon2: { memoryKiB: number; timeCost: number };
   passwordResetUrlTemplate: string;
   providers: ProviderConfig[];
+  /** API keys M2M (`id -> sha256 hex`) de la API interna `/internal/*`. */
+  serviceKeys: ReadonlyMap<string, string>;
 }
 
 export class ConfigError extends Error {
@@ -101,6 +107,14 @@ function parseJwtKeys(raw: string | undefined): { kid: string; secret: string }[
         throw new ConfigError('SESSION_JWT_KEYS debe tener el formato kid:secret[,kid:secret]');
       return { kid: part.slice(0, index), secret: part.slice(index + 1) };
     });
+}
+
+function parseKeys(raw: string | undefined): ReadonlyMap<string, string> {
+  try {
+    return parseServiceApiKeys(raw);
+  } catch (error) {
+    throw new ConfigError(error instanceof Error ? error.message : 'SERVICE_API_KEYS inválida');
+  }
 }
 
 /** Valida el entorno y devuelve la configuración tipada. Lanza `ConfigError` con todos los problemas. */
@@ -163,6 +177,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     passwordResetUrlTemplate:
       e.PASSWORD_RESET_URL_TEMPLATE ??
       `${e.APP_BASE_URL.replace(/\/+$/, '')}/auth/reset-password?token={token}`,
+    serviceKeys: parseKeys(e.SERVICE_API_KEYS),
     providers: parseProviders(providerIds, env, {
       publicApiUrl,
       isProduction,

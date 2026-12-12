@@ -16,6 +16,13 @@ spec:
       ports:
         - port: 3000
         - port: 8080
+    # Otros BFFs del ecosistema (API interna M2M /internal/*)
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: konnectere
+      ports:
+        - port: 3000
   egress:
     - to:
         - namespaceSelector: {}
