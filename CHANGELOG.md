@@ -1,0 +1,10 @@
+## 1.0.0-dev.1 (2026-12-12)
+
+### Features
+
+* **auth:** endpoints, sesión por estrategia, identidades, auditoría y health ([73a5b50](https://github.com/josepanz/konnectere-auth-bff/commit/73a5b50b44e6c54f27a693fe22c6a49f18025108))
+* **config:** configuración validada con zod y bloques de proveedores ([3a49fec](https://github.com/josepanz/konnectere-auth-bff/commit/3a49fec19cbc8de5c95f878d3713dd30897d10ac))
+* **local:** proveedor local con argon2id, lockout y reset de contraseña ([38b3ae6](https://github.com/josepanz/konnectere-auth-bff/commit/38b3ae65b6ebab7a22e0c197c8667792d3b534d6))
+* **oidc:** proveedor OIDC genérico con mapeo de claims configurable ([5d3f583](https://github.com/josepanz/konnectere-auth-bff/commit/5d3f58324caf1e56364e579682aff661ec13ea17))
+* **permissions:** fuentes claims, database y endpoint con cache ([f53e097](https://github.com/josepanz/konnectere-auth-bff/commit/f53e097766f78663bcbd8c3b9b47cfb015c092a2))
+* **prisma:** esquema, migración inicial y repositorio Prisma 7 ([217e781](https://github.com/josepanz/konnectere-auth-bff/commit/217e7815fb4a29671be69a6b05730f569736aceb))
