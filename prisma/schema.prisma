@@ -1,0 +1,142 @@
+// Esquema de konnectere-auth-bff. Postgres 18 (uuidv7() nativo).
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum LoginEventType {
+  LOGIN
+  LOGOUT
+  REFRESH_FAILED
+  LOGIN_FAILED
+  PASSWORD_RESET
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+/// Usuario de la plataforma (uno por persona; puede tener varias identidades).
+model User {
+  id             String     @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  email          String?    @unique
+  username       String?    @unique
+  displayName    String?    @map("display_name")
+  avatarUrl      String?    @map("avatar_url")
+  status         UserStatus @default(ACTIVE)
+  /// Hash argon2id; sólo para el proveedor local.
+  passwordHash   String?    @map("password_hash")
+  failedAttempts Int        @default(0) @map("failed_attempts")
+  lockedUntil    DateTime?  @map("locked_until") @db.Timestamptz(3)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  identities UserIdentity[]
+  roles      UserRole[]
+  resetTokens PasswordResetToken[]
+
+  @@map("user")
+}
+
+/// Vínculo usuario <-> proveedor (proveedor = id de la instancia configurada, ej. `keycloak`, `local`).
+model UserIdentity {
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  provider  String
+  subject   String
+  email     String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, subject])
+  @@index([userId])
+  @@map("user_identity")
+}
+
+model Role {
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  permissions RolePermission[]
+  users       UserRole[]
+
+  @@map("role")
+}
+
+/// Permiso con formato `modulo:recurso.accion` o `platform:admin`.
+model Permission {
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  roles RolePermission[]
+
+  @@map("permission")
+}
+
+model RolePermission {
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permission")
+}
+
+model UserRole {
+  userId String @map("user_id") @db.Uuid
+  roleId String @map("role_id") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_role")
+}
+
+/// Token de un solo uso para reset de contraseña (se guarda sólo el hash SHA-256).
+model PasswordResetToken {
+  id        String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_token")
+}
+
+/// Auditoría append-only de eventos de autenticación (un trigger impide UPDATE y DELETE).
+/// uuidv7() es ordenable por tiempo: se usa también como cursor de paginación.
+model LoginEvent {
+  id        String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// Id interno del usuario si se conoce; si no, el identificador externo o `anonymous`.
+  subject   String
+  type      LoginEventType
+  provider  String?
+  /// `oidc` | `local`
+  method    String?
+  ip        String?
+  userAgent String?        @map("user_agent")
+  requestId String?        @map("request_id")
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([subject, createdAt])
+  @@map("login_event")
+}
