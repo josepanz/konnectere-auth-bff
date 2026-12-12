@@ -1,3 +1,9 @@
+## [1.2.3-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.2.2...v1.2.3-beta.1) (2026-12-12)
+
+### Bug Fixes
+
+* **ci:** el deploy de GitLab fija la versión de la imagen ([7e78539](https://github.com/josepanz/konnectere-auth-bff/commit/7e785391754fa2ec19bbefd4c0f9dad277ab87f2))
+
 ## [1.2.2](https://github.com/josepanz/konnectere-auth-bff/compare/v1.2.1...v1.2.2) (2026-12-12)
 
 ### Bug Fixes
