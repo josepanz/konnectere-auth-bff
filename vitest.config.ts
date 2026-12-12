@@ -25,6 +25,7 @@ export default defineConfig({
         'src/main.ts',
         // Requieren Postgres/IdP reales: se validan con el smoke y el test de integración opcional.
         'src/repository/prisma-auth.repository.ts',
+        'src/admin/prisma-admin.repository.ts',
         'src/cli/**',
         'src/providers/oidc.port.ts',
       ],
