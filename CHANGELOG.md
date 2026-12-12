@@ -1,3 +1,15 @@
+## [1.2.2](https://github.com/josepanz/konnectere-auth-bff/compare/v1.2.1...v1.2.2) (2026-12-12)
+
+### Bug Fixes
+
+* **deploy:** fija la imagen por nombre completo para que el override de versión aplique ([794bfb5](https://github.com/josepanz/konnectere-auth-bff/commit/794bfb54f1b01814d06ca02ba1205ff82f8f6d28))
+
+## [1.2.2-next.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.2.1...v1.2.2-next.1) (2026-12-12)
+
+### Bug Fixes
+
+* **deploy:** fija la imagen por nombre completo para que el override de versión aplique ([794bfb5](https://github.com/josepanz/konnectere-auth-bff/commit/794bfb54f1b01814d06ca02ba1205ff82f8f6d28))
+
 ## [1.2.2-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.2.1...v1.2.2-beta.1) (2026-12-12)
 
 ### Bug Fixes
