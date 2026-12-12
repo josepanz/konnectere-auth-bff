@@ -269,8 +269,7 @@ por la interfaz `Notifier`; la implementación por defecto sólo registra el enl
 docker compose --profile infra --profile idp up -d      # Postgres 5432, Redis 6379, Keycloak 8081
 
 # 2) Dependencias privadas: token con read:packages (nunca se escribe en el repo)
-export NODE_AUTH_TOKEN=$(gh auth token)
-pnpm install        # pnpm 12 no expande variables en el .npmrc del proyecto: ver nota abajo
+env "npm_config_//npm.pkg.github.com/:_authToken=$(gh auth token)" pnpm install   # pnpm 12 no expande variables en el .npmrc del proyecto: ver nota abajo
 
 # 3) Configuración, base y arranque
 cp .env.template .env
@@ -319,7 +318,10 @@ completalo en la pantalla de Keycloak.
 
 ```
 src/
+  admin/        endpoints internos /internal (RBAC y usuarios) para admin-bff, revocación de sesiones
   auth/         controller, AuthService, identidades, estado de login sellado
+  cli/          seed de desarrollo (pnpm db:seed)
+  common/       utilidades compartidas: claim-path, cookies, jwt, return-to, zod
   providers/    oidc (genérico), local, registry, puerto de openid-client
   permissions/  fuentes claims | database | endpoint
   session/      política de vencimiento deslizante
