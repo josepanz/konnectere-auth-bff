@@ -1,3 +1,9 @@
+## [1.3.0-beta.2](https://github.com/josepanz/konnectere-auth-bff/compare/v1.3.0-beta.1...v1.3.0-beta.2) (2026-12-12)
+
+### Bug Fixes
+
+* **security:** allowlist del LOGIN_STATE_SECRET de desarrollo en base64 ([d82dd4a](https://github.com/josepanz/konnectere-auth-bff/commit/d82dd4a43cf73eea8ef6a87606c4bd6ccc605731))
+
 ## [1.3.0-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.2.3...v1.3.0-beta.1) (2026-12-12)
 
 ### Features
