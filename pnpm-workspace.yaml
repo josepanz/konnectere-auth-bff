@@ -1,0 +1,10 @@
+allowBuilds:
+  '@prisma/engines': true
+  '@scarf/scarf': false
+  '@swc/core': true
+  argon2: true
+  prisma: true
+minimumReleaseAgeExclude:
+  - '@josepanz/*'
+  - eslint-scope@9.1.3
+  - eslint@10.17.0
