@@ -7,7 +7,19 @@
 name: konnectere-auth-bff
 
 services:
+  auth-bff-migrate:
+    build:
+      context: .
+      target: migrate
+      secrets: [npm_token]
+    image: konnectere-auth-bff-migrate:local
+    environment:
+      DATABASE_URL: postgresql://konnectere:dev-only-postgres-password@host.docker.internal:5432/konnectere_auth
+
   auth-bff:
+    depends_on:
+      auth-bff-migrate:
+        condition: service_completed_successfully
     build:
       context: .
       secrets: [npm_token]
@@ -34,8 +46,6 @@ services:
       AUTH_KEYCLOAK_ROLES_CLAIM_PATH: realm_access.roles
       AUTH_LOCAL_TYPE: local
       AUTH_LOCAL_PERMISSIONS_SOURCE: database
-    # Migraciones al arrancar (idempotente) y luego la app.
-    command: ['sh', '-c', 'node_modules/.bin/prisma migrate deploy && node dist/main.js']
 
 secrets:
   npm_token:
