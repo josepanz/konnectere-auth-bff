@@ -16,6 +16,12 @@ import {
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { LoggerModule } from 'nestjs-pino';
+import { AdminRepository } from './admin/admin.repository.js';
+import { AdminService } from './admin/admin.service.js';
+import { InternalRbacController } from './admin/internal-rbac.controller.js';
+import { InternalUsersController } from './admin/internal-users.controller.js';
+import { PrismaAdminRepository } from './admin/prisma-admin.repository.js';
+import { SessionRevoker } from './admin/session-revoker.js';
 import { AuthController } from './auth/auth.controller.js';
 import { AuthService } from './auth/auth.service.js';
 import { IdentityService } from './auth/identity.service.js';
@@ -36,7 +42,12 @@ import { OidcPortFactory, OpenIdClientPortFactory } from './providers/oidc.port.
 import { OidcProvider } from './providers/oidc.provider.js';
 import { ProviderRegistry, type ProviderFactory } from './providers/provider.registry.js';
 import { AuthRepository } from './repository/auth.repository.js';
-import { PrismaAuthRepository } from './repository/prisma-auth.repository.js';
+import {
+  PRISMA_CLIENT,
+  PrismaAuthRepository,
+  createPrismaClient,
+} from './repository/prisma-auth.repository.js';
+import type { PrismaClient } from './generated/prisma/client.js';
 
 export interface AppModuleOptions {
   env?: Record<string, string | undefined>;
@@ -98,6 +109,7 @@ export class AppModule implements NestModule {
           session.strategy === 'jwt'
             ? {
                 strategy: 'jwt',
+                serviceKeys: config.serviceKeys,
                 jwt: {
                   keys: session.jwtKeys,
                   ...(session.jwtActiveKid ? { activeKid: session.jwtActiveKid } : {}),
@@ -106,6 +118,7 @@ export class AppModule implements NestModule {
               }
             : {
                 strategy: 'redis',
+                serviceKeys: config.serviceKeys,
                 ...(options.redis
                   ? { redis: options.redis }
                   : { redisUrl: session.redisUrl as string }),
@@ -127,13 +140,29 @@ export class AppModule implements NestModule {
         ]),
         TerminusModule.forRoot({ errorLogStyle: 'json' }),
       ],
-      controllers: [AuthController, MeController, HealthController],
+      controllers: [
+        AuthController,
+        MeController,
+        InternalUsersController,
+        InternalRbacController,
+        HealthController,
+      ],
       providers: [
         { provide: APP_CONFIG, useValue: config },
         { provide: APP_GUARD, useClass: ThrottlerGuard },
         { provide: APP_FILTER, useClass: ProblemDetailsFilter },
         { provide: HTTP_FETCH, useValue: globalThis.fetch.bind(globalThis) },
-        { provide: AuthRepository, useFactory: () => new PrismaAuthRepository(config.databaseUrl) },
+        { provide: PRISMA_CLIENT, useFactory: () => createPrismaClient(config.databaseUrl) },
+        {
+          provide: AuthRepository,
+          inject: [PRISMA_CLIENT],
+          useFactory: (client: PrismaClient) => new PrismaAuthRepository(client),
+        },
+        {
+          provide: AdminRepository,
+          inject: [PRISMA_CLIENT],
+          useFactory: (client: PrismaClient) => new PrismaAdminRepository(client),
+        },
         { provide: OidcPortFactory, useClass: OpenIdClientPortFactory },
         { provide: Notifier, useFactory: () => new LogNotifier(!config.isProduction) },
         { provide: PasswordService, useFactory: () => new PasswordService(config.argon2) },
@@ -178,6 +207,8 @@ export class AppModule implements NestModule {
         IdentityService,
         LoginEventsService,
         AuthService,
+        SessionRevoker,
+        AdminService,
       ],
     };
   }

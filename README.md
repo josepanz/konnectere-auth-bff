@@ -93,6 +93,42 @@ Ejemplo de `Session`:
 El vencimiento de la sesión es deslizante (`SESSION_IDLE_TTL_SECONDS`) y acotado por `SESSION_ABSOLUTE_TTL_SECONDS`.
 `expiresAt` (epoch ms) es el vencimiento vigente tras la última llamada a `/session`.
 
+## API interna de administración (M2M)
+
+Bajo `/api/auth/v1/internal`, para que `konnectere-admin-bff` (y otros servicios de confianza) administren usuarios,
+roles y permisos de la base de datos de auth. **No** usa la sesión de usuario ni CSRF: exige el header
+`X-Api-Key` validado por `ServiceAuthGuard` de `@konnectere/bff-kit` contra `SERVICE_API_KEYS`
+(`id:sha256hex[,id:sha256hex]`; generar el hash con `printf '%s' "$KEY" | sha256sum`). Sin claves configuradas, todas
+las rutas responden `401`. No se expone por el ingress público: sólo debe ser alcanzable desde la red interna.
+Errores en problem+json: `400` validación, `401` clave, `404`, `409` unicidad/estado, `422` regla de negocio.
+Las listas usan cursor (`nextCursor` = id del último ítem, orden por id descendente, uuidv7 = por tiempo).
+
+| Método y ruta                                                                  | Descripción                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /internal/users?q=&status=&limit=&cursor=`                                | `{ items: UserSummary[], nextCursor }`. `q` busca en email, username y nombre. `limit` 1-100 (20)                                                                                           |
+| `GET /internal/users/:id`                                                      | `UserDetail`: resumen + `avatarUrl`, `failedAttempts`, `hasPassword`, `identities[]`, `roles[]`, `permissions[]` efectivos (nunca devuelve hashes)                                          |
+| `POST /internal/users`                                                         | Crea usuario local. Body `{ email?, username?, displayName?, password? \| invite: true, roleIds?: uuid[], provider? }`. `201 { user: UserDetail, invitation: { sent, expiresAt } \| null }` |
+| `PATCH /internal/users/:id`                                                    | `{ email?, username?, displayName? }` (null borra). `200 UserDetail`                                                                                                                        |
+| `POST /internal/users/:id/enable`                                              | `204`                                                                                                                                                                                       |
+| `POST /internal/users/:id/disable`                                             | `200 { sessionsRevoked: number \| null }` (`null` si la estrategia es `jwt`)                                                                                                                |
+| `POST /internal/users/:id/unlock`                                              | Limpia intentos fallidos y bloqueo. `204`                                                                                                                                                   |
+| `POST /internal/users/:id/force-reset`                                         | Body `{ revokeSessions?: boolean (true), provider? }`. Emite token de un solo uso y lo envía por el `Notifier`. `200 { expiresAt, sessionsRevoked }`. `422` sin email, `409` deshabilitado  |
+| `POST /internal/users/:id/sessions/revoke`                                     | `200 { revoked: number }`. Con `SESSION_STRATEGY=jwt`: `409` (no hay revocación del lado servidor, ADR 0004)                                                                                |
+| `DELETE /internal/users/:id/identities/:identityId`                            | Desvincula la identidad. `204`                                                                                                                                                              |
+| `PUT /internal/users/:id/roles/:roleId`                                        | Asigna rol (idempotente). `204`; `DELETE` lo quita                                                                                                                                          |
+| `GET /internal/roles` · `GET /internal/roles/:id`                              | `{ items: Role[] }` / `Role` = `{ id, name, description, createdAt, userCount, permissions: Permission[] }`                                                                                 |
+| `POST /internal/roles`                                                         | `{ name, description?, permissionIds?: uuid[] }`. `201 Role`; `409` nombre duplicado; `422` permiso inexistente                                                                             |
+| `PATCH /internal/roles/:id` · `DELETE /internal/roles/:id`                     | `{ name?, description? }` -> `200 Role`; `DELETE` -> `204`                                                                                                                                  |
+| `PUT /internal/roles/:id/permissions`                                          | Reemplaza el conjunto en una transacción. Body `{ permissionIds }`. `200 Role`                                                                                                              |
+| `PUT /internal/roles/:id/permissions/:permissionId`                            | Agrega (idempotente) `204`; `DELETE` quita                                                                                                                                                  |
+| `GET /internal/permissions`                                                    | `{ items: [{ id, name, description, createdAt }] }`                                                                                                                                         |
+| `POST /internal/permissions`                                                   | `{ name, description? }`; `name` debe ser `modulo:recurso.accion` (`^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`) o `platform:admin`. `201`, `409`, `400` formato                 |
+| `PATCH /internal/permissions/:id` · `DELETE`                                   | `{ name?, description? }` -> `200`; `DELETE` -> `204`                                                                                                                                       |
+| `GET /internal/login-events?subject=&type=&provider=&from=&to=&limit=&cursor=` | `{ items: [{ id, subject, type, provider, method, ip, userAgent, requestId, createdAt }], nextCursor }`. `limit` 1-200 (50)                                                                 |
+
+`UserSummary`: `{ id, email, username, displayName, status: 'ACTIVE'|'DISABLED', lockedUntil, createdAt, providers: string[], roles: [{ id, name }] }`.
+Los permisos de usuarios con proveedor OIDC (`claims`) no aparecen en `permissions[]`: ese campo refleja la base de datos.
+
 ## Proveedores
 
 `AUTH_PROVIDERS=keycloak,google,local` habilita varias instancias a la vez. Cada id tiene su bloque
@@ -219,6 +255,7 @@ Plantilla completa en [`.env.template`](./.env.template).
 | Cookies     | `COOKIE_SECURE` (obligatorio `true` en producción), `COOKIE_DOMAIN`                                                                                                                                                                                                                                 |
 | Rate limit  | `RATE_LIMIT_TTL_SECONDS`, `RATE_LIMIT_MAX`, `RATE_LIMIT_AUTH_MAX`                                                                                                                                                                                                                                   |
 | Local       | `ARGON2_MEMORY_KIB`, `ARGON2_TIME_COST`, `PASSWORD_RESET_URL_TEMPLATE`                                                                                                                                                                                                                              |
+| API interna | `SERVICE_API_KEYS` (`id:sha256hex[,..]`)                                                                                                                                                                                                                                                            |
 | Proveedores | `AUTH_PROVIDERS` y los bloques `AUTH_<ID>_*`                                                                                                                                                                                                                                                        |
 
 Notas: con `SESSION_STRATEGY=jwt` todos los BFFs del entorno deben compartir `SESSION_JWT_KEYS`; con `redis`, el mismo
