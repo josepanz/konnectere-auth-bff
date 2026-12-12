@@ -1,3 +1,9 @@
+## [1.4.0-beta.2](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.0-beta.1...v1.4.0-beta.2) (2026-12-12)
+
+### Bug Fixes
+
+* **k8s:** ServiceAccount del Deployment y del Job de migracion, y plantilla de GitLab actualizada ([4403ff4](https://github.com/josepanz/konnectere-auth-bff/commit/4403ff481c3309f16860367ed38b1e7bd1075709))
+
 ## [1.4.0-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.3.0...v1.4.0-beta.1) (2026-12-12)
 
 ### Features
