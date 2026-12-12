@@ -1,5 +1,6 @@
 import { parseServiceApiKeys } from '@konnectere/bff-kit';
 import { z } from 'zod';
+import { stripTrailingSlashes } from '../common/strip-slashes.js';
 import { parseProviders, type ProviderConfig } from './providers-config.js';
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -117,18 +118,18 @@ function parseKeys(raw: string | undefined): ReadonlyMap<string, string> {
   }
 }
 
-/** Valida el entorno y devuelve la configuración tipada. Lanza `ConfigError` con todos los problemas. */
-export function loadConfig(env: Record<string, string | undefined> = process.env): AppConfig {
+type Env = z.infer<typeof envSchema>;
+
+function parseEnv(env: Record<string, string | undefined>): Env {
   const parsed = envSchema.safeParse(env);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join('.') || '(env)'}: ${i.message}`);
     throw new ConfigError(`Configuración inválida:\n- ${issues.join('\n- ')}`);
   }
-  const e = parsed.data;
-  const isProduction = e.NODE_ENV === 'production';
-  const appOrigin = new URL(e.APP_BASE_URL).origin;
-  const publicApiUrl = (e.PUBLIC_API_URL ?? `http://localhost:${e.PORT}`).replace(/\/+$/, '');
+  return parsed.data;
+}
 
+function buildSession(e: Env): AppConfig['session'] {
   if (e.SESSION_STRATEGY === 'redis' && !e.REDIS_URL) {
     throw new ConfigError('SESSION_STRATEGY=redis requiere REDIS_URL');
   }
@@ -136,13 +137,38 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (e.SESSION_STRATEGY === 'jwt' && jwtKeys.length === 0) {
     throw new ConfigError('SESSION_STRATEGY=jwt requiere SESSION_JWT_KEYS');
   }
-  if (isProduction && !e.COOKIE_SECURE)
-    throw new ConfigError('COOKIE_SECURE no puede ser false en producción');
+  return {
+    strategy: e.SESSION_STRATEGY,
+    ...(e.REDIS_URL ? { redisUrl: e.REDIS_URL } : {}),
+    jwtKeys,
+    ...(e.SESSION_JWT_ACTIVE_KID ? { jwtActiveKid: e.SESSION_JWT_ACTIVE_KID } : {}),
+    ...(e.SESSION_JWT_MAX_BYTES ? { jwtMaxBytes: e.SESSION_JWT_MAX_BYTES } : {}),
+    idleTtlSeconds: e.SESSION_IDLE_TTL_SECONDS,
+    absoluteTtlSeconds: Math.max(e.SESSION_ABSOLUTE_TTL_SECONDS, e.SESSION_IDLE_TTL_SECONDS),
+    tokenRefreshSkewSeconds: e.TOKEN_REFRESH_SKEW_SECONDS,
+  };
+}
 
-  const providerIds = e.AUTH_PROVIDERS.split(',')
+function parseProviderIds(raw: string): string[] {
+  const ids = raw
+    .split(',')
     .map((id) => id.trim())
     .filter(Boolean);
-  if (providerIds.length === 0) throw new ConfigError('AUTH_PROVIDERS no puede estar vacío');
+  if (ids.length === 0) throw new ConfigError('AUTH_PROVIDERS no puede estar vacío');
+  return ids;
+}
+
+/** Valida el entorno y devuelve la configuración tipada. Lanza `ConfigError` con todos los problemas. */
+export function loadConfig(env: Record<string, string | undefined> = process.env): AppConfig {
+  const e = parseEnv(env);
+  const isProduction = e.NODE_ENV === 'production';
+  const appOrigin = new URL(e.APP_BASE_URL).origin;
+  const appBaseUrl = stripTrailingSlashes(e.APP_BASE_URL);
+  const publicApiUrl = stripTrailingSlashes(e.PUBLIC_API_URL ?? `http://localhost:${e.PORT}`);
+  const session = buildSession(e);
+  if (isProduction && !e.COOKIE_SECURE)
+    throw new ConfigError('COOKIE_SECURE no puede ser false en producción');
+  const providerIds = parseProviderIds(e.AUTH_PROVIDERS);
 
   return {
     nodeEnv: e.NODE_ENV,
@@ -151,22 +177,13 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     logLevel: e.LOG_LEVEL,
     trustProxy: e.TRUST_PROXY,
     swaggerEnabled: e.SWAGGER_ENABLED ?? !isProduction,
-    appBaseUrl: e.APP_BASE_URL.replace(/\/+$/, ''),
+    appBaseUrl,
     publicApiUrl,
     allowedReturnOrigins: e.ALLOWED_RETURN_ORIGINS ?? [appOrigin],
-    postLogoutRedirectUri: e.POST_LOGOUT_REDIRECT_URI ?? `${e.APP_BASE_URL.replace(/\/+$/, '')}/`,
+    postLogoutRedirectUri: e.POST_LOGOUT_REDIRECT_URI ?? `${appBaseUrl}/`,
     databaseUrl: e.DATABASE_URL,
     loginStateSecret: e.LOGIN_STATE_SECRET,
-    session: {
-      strategy: e.SESSION_STRATEGY,
-      ...(e.REDIS_URL ? { redisUrl: e.REDIS_URL } : {}),
-      jwtKeys,
-      ...(e.SESSION_JWT_ACTIVE_KID ? { jwtActiveKid: e.SESSION_JWT_ACTIVE_KID } : {}),
-      ...(e.SESSION_JWT_MAX_BYTES ? { jwtMaxBytes: e.SESSION_JWT_MAX_BYTES } : {}),
-      idleTtlSeconds: e.SESSION_IDLE_TTL_SECONDS,
-      absoluteTtlSeconds: Math.max(e.SESSION_ABSOLUTE_TTL_SECONDS, e.SESSION_IDLE_TTL_SECONDS),
-      tokenRefreshSkewSeconds: e.TOKEN_REFRESH_SKEW_SECONDS,
-    },
+    session,
     cookies: { secure: e.COOKIE_SECURE, ...(e.COOKIE_DOMAIN ? { domain: e.COOKIE_DOMAIN } : {}) },
     rateLimit: {
       ttlMs: e.RATE_LIMIT_TTL_SECONDS * 1000,
@@ -175,8 +192,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     },
     argon2: { memoryKiB: e.ARGON2_MEMORY_KIB, timeCost: e.ARGON2_TIME_COST },
     passwordResetUrlTemplate:
-      e.PASSWORD_RESET_URL_TEMPLATE ??
-      `${e.APP_BASE_URL.replace(/\/+$/, '')}/auth/reset-password?token={token}`,
+      e.PASSWORD_RESET_URL_TEMPLATE ?? `${appBaseUrl}/auth/reset-password?token={token}`,
     serviceKeys: parseKeys(e.SERVICE_API_KEYS),
     providers: parseProviders(providerIds, env, {
       publicApiUrl,

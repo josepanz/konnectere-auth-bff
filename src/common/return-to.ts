@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { stripTrailingSlashes } from './strip-slashes.js';
 
 export interface ReturnToPolicy {
   appBaseUrl: string;
@@ -12,7 +13,7 @@ export interface ReturnToPolicy {
  * Devuelve siempre una URL absoluta bajo `appBaseUrl` o un origen permitido. Sin valor => `appBaseUrl/`.
  */
 export function resolveReturnTo(raw: string | undefined, policy: ReturnToPolicy): string {
-  const base = policy.appBaseUrl.replace(/\/+$/, '');
+  const base = stripTrailingSlashes(policy.appBaseUrl);
   if (raw === undefined || raw === '') return `${base}/`;
   if (raw.length > 2048 || hasForbiddenChars(raw)) throw invalid();
   if (raw.startsWith('/')) {

@@ -6,21 +6,17 @@ import {
   UnauthorizedException,
   ForbiddenException,
 } from '@nestjs/common';
-import { SessionStore, type SessionHandle, type NewSession } from '@konnectere/bff-kit';
-import type { Permission } from '@konnectere/contracts';
+import { SessionStore, type SessionHandle } from '@konnectere/bff-kit';
 import { resolveReturnTo } from '../common/return-to.js';
 import { APP_CONFIG, type AppConfig } from '../config/app-config.js';
 import { LoginEventsService, type RequestMeta } from '../events/login-events.service.js';
-import {
-  PermissionsService,
-  type PermissionContext,
-  type Resolution,
-} from '../permissions/permissions.service.js';
 import { InvalidCredentialsError } from '../providers/local.provider.js';
 import { ProviderRegistry } from '../providers/provider.registry.js';
 import type { PublicProvider } from '../providers/provider.types.js';
 import { slidingExpiry } from '../session/session-policy.js';
 import { type AuthSession, toPublicSession, type PublicSession } from './auth-session.js';
+import { SessionPermissions } from './session-permissions.js';
+import { buildLoginSession } from './login-session.js';
 import { IdentityService } from './identity.service.js';
 import { LoginStateService } from './login-state.service.js';
 
@@ -28,6 +24,23 @@ export interface LoginResult {
   handle: SessionHandle;
   session: PublicSession;
   returnTo: string;
+}
+
+export interface OidcCallbackInput {
+  providerId: string;
+  search: string;
+  stateCookie: string | undefined;
+  previousSid: string | undefined;
+  meta: RequestMeta;
+}
+
+export interface LocalLoginInput {
+  providerId: string | undefined;
+  identifier: string;
+  password: string;
+  returnTo: string | undefined;
+  previousSid: string | undefined;
+  meta: RequestMeta;
 }
 
 export interface SessionResult {
@@ -45,9 +58,9 @@ export class AuthService {
     private readonly registry: ProviderRegistry,
     private readonly store: SessionStore,
     private readonly identities: IdentityService,
-    private readonly permissions: PermissionsService,
     private readonly events: LoginEventsService,
     private readonly loginState: LoginStateService,
+    private readonly sessionPerms: SessionPermissions,
   ) {}
 
   listProviders(): PublicProvider[] {
@@ -78,22 +91,11 @@ export class AuthService {
     return { redirectUrl: auth.url.toString(), stateCookie: cookie };
   }
 
-  async completeOidcLogin(
-    providerId: string,
-    search: string,
-    stateCookie: string | undefined,
-    previousSid: string | undefined,
-    meta: RequestMeta,
-  ): Promise<LoginResult> {
+  async completeOidcLogin(input: OidcCallbackInput): Promise<LoginResult> {
+    const { providerId, search, stateCookie, previousSid, meta } = input;
     const provider = this.registry.oidc(providerId);
     const fail = (reason: string, subject = 'anonymous'): never => {
-      this.events.record({
-        subject,
-        type: 'LOGIN_FAILED',
-        provider: providerId,
-        method: 'oidc',
-        ...meta,
-      });
+      this.recordFailure(providerId, 'oidc', subject, meta);
       throw new UnauthorizedException(reason);
     };
     const state = await this.loginState.open(stateCookie);
@@ -103,72 +105,61 @@ export class AuthService {
     if (params.get('error')) return fail(`El proveedor rechazó el login (${params.get('error')})`);
     if (params.get('state') !== state.state) return fail('Estado de login inválido o expirado');
 
-    let result;
-    try {
-      result = await provider.complete(search, {
+    const result = await provider
+      .complete(search, {
         codeVerifier: state.codeVerifier,
         state: state.state,
         nonce: state.nonce,
+      })
+      .catch((error: unknown) => {
+        this.logger.warn(
+          `Callback ${providerId} falló: ${error instanceof Error ? error.message : 'error'}`,
+        );
+        return fail('No se pudo completar el login');
       });
-    } catch (error) {
-      this.logger.warn(
-        `Callback ${providerId} falló: ${error instanceof Error ? error.message : 'error'}`,
-      );
-      return fail('No se pudo completar el login');
-    }
-
     const user = await this.identities
       .resolveUser(provider.config, result.identity)
       .catch((error: unknown) => {
         if (error instanceof ForbiddenException) {
-          this.events.record({
-            subject: result.identity.subject,
-            type: 'LOGIN_FAILED',
-            provider: providerId,
-            method: 'oidc',
-            ...meta,
-          });
+          this.recordFailure(providerId, 'oidc', result.identity.subject, meta);
         }
         throw error;
       });
-
-    const resolution = await this.resolvePermissions(
-      {
-        provider: provider.config,
-        userId: user.id,
-        subject: result.identity.subject,
-        email: result.identity.email,
-        claims: result.claims,
-        accessToken: result.tokens.accessToken,
-      },
-      'all',
-      undefined,
-      true,
-    ).catch(() => fail('No se pudieron resolver los permisos', user.id));
+    const resolution = await this.sessionPerms
+      .resolve(
+        {
+          provider: provider.config,
+          userId: user.id,
+          subject: result.identity.subject,
+          email: result.identity.email,
+          claims: result.claims,
+          accessToken: result.tokens.accessToken,
+        },
+        'all',
+        undefined,
+        true,
+      )
+      .catch(() => fail('No se pudieron resolver los permisos', user.id));
 
     const now = Date.now();
-    const data: NewSession & Partial<AuthSession> = {
+    const data = buildLoginSession({
       userId: user.id,
       provider: providerId,
       authMethod: 'oidc',
       username: result.identity.username ?? result.identity.email ?? result.identity.subject,
-      ...(result.identity.email ? { email: result.identity.email } : {}),
-      ...(user.displayName ? { displayName: user.displayName } : {}),
-      ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
       subject: result.identity.subject,
-      roles: resolution.roles,
-      permissions: resolution.permissions as Permission[],
-      permissionParts: resolution.parts,
-      ...(resolution.endpointFetchedAt ? { endpointFetchedAt: resolution.endpointFetchedAt } : {}),
-      expiresAt: slidingExpiry(now, this.config.session, now),
-      createdAt: now,
+      email: result.identity.email,
+      displayName: user.displayName,
+      avatarUrl: user.avatarUrl,
+      resolution,
+      policy: this.config.session,
       tokens: {
         accessToken: result.tokens.accessToken,
         ...(result.tokens.refreshToken ? { refreshToken: result.tokens.refreshToken } : {}),
         ...(result.tokens.idToken ? { idToken: result.tokens.idToken } : {}),
         accessTokenExpiresAt: now + result.tokens.expiresIn * 1000,
       },
-    };
+    });
     const handle = await this.store.rotate(previousSid, data);
     this.events.record({
       subject: user.id,
@@ -180,67 +171,58 @@ export class AuthService {
     return { handle, session: toPublicSession(handle.session), returnTo: state.returnTo };
   }
 
+  private recordFailure(
+    provider: string,
+    method: 'oidc' | 'local',
+    subject: string,
+    meta: RequestMeta,
+  ): void {
+    this.events.record({ subject, type: 'LOGIN_FAILED', provider, method, ...meta });
+  }
+
   // ---------------------------------------------------------------- local
 
-  async loginLocal(
-    providerId: string | undefined,
-    identifier: string,
-    password: string,
-    rawReturnTo: string | undefined,
-    previousSid: string | undefined,
-    meta: RequestMeta,
-  ): Promise<LoginResult> {
-    const returnTo = this.returnTo(rawReturnTo);
-    const provider = this.registry.local(providerId);
+  async loginLocal(input: LocalLoginInput): Promise<LoginResult> {
+    const { identifier, password, previousSid, meta } = input;
+    const returnTo = this.returnTo(input.returnTo);
+    const provider = this.registry.local(input.providerId);
     const id = provider.config.id;
-    let user;
-    try {
-      user = await provider.authenticate(identifier, password);
-    } catch (error) {
+    const user = await provider.authenticate(identifier, password).catch((error: unknown) => {
       const subject =
         error instanceof InvalidCredentialsError ? (error.userId ?? 'anonymous') : 'anonymous';
-      this.events.record({ subject, type: 'LOGIN_FAILED', provider: id, method: 'local', ...meta });
+      this.recordFailure(id, 'local', subject, meta);
       throw error;
-    }
-    const resolution = await this.resolvePermissions(
-      {
-        provider: provider.config,
-        userId: user.id,
-        subject: user.id,
-        email: user.email ?? undefined,
-      },
-      'all',
-      undefined,
-      true,
-    ).catch(() => {
-      this.events.record({
-        subject: user.id,
-        type: 'LOGIN_FAILED',
-        provider: id,
-        method: 'local',
-        ...meta,
-      });
-      throw new ForbiddenException('No se pudieron resolver los permisos');
     });
-    const now = Date.now();
-    const data: NewSession & Partial<AuthSession> = {
+    const resolution = await this.sessionPerms
+      .resolve(
+        {
+          provider: provider.config,
+          userId: user.id,
+          subject: user.id,
+          email: user.email ?? undefined,
+        },
+        'all',
+        undefined,
+        true,
+      )
+      .catch(() => {
+        this.recordFailure(id, 'local', user.id, meta);
+        throw new ForbiddenException('No se pudieron resolver los permisos');
+      });
+    const data = buildLoginSession({
       userId: user.id,
       provider: id,
       authMethod: 'local',
       username: user.username ?? user.email ?? user.id,
-      ...(user.email ? { email: user.email } : {}),
-      ...(user.displayName ? { displayName: user.displayName } : {}),
-      ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
       subject: user.id,
-      roles: resolution.roles,
-      permissions: resolution.permissions as Permission[],
-      permissionParts: resolution.parts,
-      ...(resolution.endpointFetchedAt ? { endpointFetchedAt: resolution.endpointFetchedAt } : {}),
-      expiresAt: slidingExpiry(now, this.config.session, now),
-      createdAt: now,
+      email: user.email,
+      displayName: user.displayName,
+      avatarUrl: user.avatarUrl,
+      resolution,
+      policy: this.config.session,
       // Sin tokens de IdP: contrato de StoredSession cumplido con valores vacíos.
       tokens: { accessToken: '', accessTokenExpiresAt: 0 },
-    };
+    });
     const handle = await this.store.rotate(previousSid, data);
     this.events.record({ subject: user.id, type: 'LOGIN', provider: id, method: 'local', ...meta });
     return { handle, session: toPublicSession(handle.session), returnTo };
@@ -281,7 +263,7 @@ export class AuthService {
     if (canRefresh && session.tokens.accessTokenExpiresAt - skewMs <= Date.now()) {
       session = await this.refreshTokens(sid, session, meta);
     } else {
-      session = await this.reloadStalePermissions(session);
+      session = await this.sessionPerms.reloadStale(session);
     }
     return this.slide(sid, session);
   }
@@ -297,7 +279,7 @@ export class AuthService {
 
   /** Recarga forzada de permisos (base de datos y endpoint). */
   async refreshPermissions(sid: string, stored: AuthSession): Promise<SessionResult> {
-    const session = await this.applyPermissions(stored, 'reload');
+    const session = await this.sessionPerms.apply(stored, 'reload');
     return this.slide(sid, session);
   }
 
@@ -339,71 +321,6 @@ export class AuthService {
       handle,
       session: toPublicSession(handle.session),
     }));
-  }
-
-  private resolvePermissions(
-    ctx: PermissionContext,
-    mode: 'all' | 'reload' | 'stale',
-    previous: AuthSession | undefined,
-    atLogin = false,
-  ): Promise<Resolution> {
-    return this.permissions.resolve(ctx, {
-      mode,
-      atLogin,
-      ...(previous?.permissionParts
-        ? {
-            previous: {
-              parts: previous.permissionParts,
-              endpointFetchedAt: previous.endpointFetchedAt,
-            },
-          }
-        : {}),
-    });
-  }
-
-  private async applyPermissions(
-    session: AuthSession,
-    mode: 'reload' | 'stale',
-    accessToken: string | undefined = session.tokens.accessToken || undefined,
-  ): Promise<AuthSession> {
-    const provider = this.registry.get(session.provider);
-    const resolution = await this.resolvePermissions(
-      {
-        provider: provider.config,
-        userId: session.userId,
-        subject: session.subject,
-        email: session.email,
-        accessToken,
-      },
-      mode,
-      session,
-    );
-    return this.withResolution(session, resolution);
-  }
-
-  private withResolution(session: AuthSession, resolution: Resolution): AuthSession {
-    return {
-      ...session,
-      roles: resolution.roles.length > 0 ? resolution.roles : session.roles,
-      permissions: resolution.permissions as Permission[],
-      permissionParts: resolution.parts,
-      ...(resolution.endpointFetchedAt ? { endpointFetchedAt: resolution.endpointFetchedAt } : {}),
-    };
-  }
-
-  private async reloadStalePermissions(session: AuthSession): Promise<AuthSession> {
-    let provider;
-    try {
-      provider = this.registry.get(session.provider);
-    } catch {
-      return session; // proveedor ya no configurado: se mantiene hasta que expire
-    }
-    const endpoint = provider.config.endpoint;
-    if (!endpoint || !provider.config.permissionsSource.includes('endpoint')) return session;
-    const fetchedAt = session.endpointFetchedAt;
-    if (fetchedAt !== undefined && Date.now() - fetchedAt < endpoint.ttlSeconds * 1000)
-      return session;
-    return this.applyPermissions(session, 'stale');
   }
 
   private refreshTokens(
@@ -460,7 +377,7 @@ export class AuthService {
       },
     };
     const provider = this.registry.get(session.provider);
-    const resolution = await this.resolvePermissions(
+    const resolution = await this.sessionPerms.resolve(
       {
         provider: provider.config,
         userId: session.userId,
@@ -472,6 +389,6 @@ export class AuthService {
       'all',
       session,
     );
-    return this.withResolution(updated, resolution);
+    return this.sessionPerms.withResolution(updated, resolution);
   }
 }

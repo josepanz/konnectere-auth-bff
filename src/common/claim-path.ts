@@ -22,31 +22,31 @@ export function parseClaimPath(path: string): Segment[] {
   return segments;
 }
 
+/** Nodos hijos que alcanza `segment` desde `node`. */
+function step(node: unknown, segment: Segment): unknown[] {
+  if (segment.kind === 'key') {
+    return isRecord(node) && Object.hasOwn(node, segment.key) ? [node[segment.key]] : [];
+  }
+  if (segment.kind === 'index') {
+    return Array.isArray(node) && node[segment.index] !== undefined ? [node[segment.index]] : [];
+  }
+  if (Array.isArray(node)) return node;
+  return isRecord(node) ? Object.values(node) : [];
+}
+
+function collectStrings(value: unknown, out: string[]): void {
+  if (typeof value === 'string') out.push(value);
+  else if (Array.isArray(value)) value.forEach((item) => collectStrings(item, out));
+}
+
 /** Evalúa la ruta sobre `source` y devuelve todos los valores `string` encontrados (aplana arrays). */
 export function extractStrings(source: unknown, path: string): string[] {
   let current: unknown[] = [source];
   for (const segment of parseClaimPath(path)) {
-    const next: unknown[] = [];
-    for (const node of current) {
-      if (segment.kind === 'key') {
-        if (isRecord(node) && Object.hasOwn(node, segment.key)) next.push(node[segment.key]);
-      } else if (segment.kind === 'index') {
-        if (Array.isArray(node) && node[segment.index] !== undefined)
-          next.push(node[segment.index]);
-      } else if (Array.isArray(node)) {
-        next.push(...node);
-      } else if (isRecord(node)) {
-        next.push(...Object.values(node));
-      }
-    }
-    current = next;
+    current = current.flatMap((node) => step(node, segment));
   }
   const out: string[] = [];
-  const collect = (value: unknown): void => {
-    if (typeof value === 'string') out.push(value);
-    else if (Array.isArray(value)) value.forEach(collect);
-  };
-  current.forEach(collect);
+  current.forEach((value) => collectStrings(value, out));
   return [...new Set(out)];
 }
 

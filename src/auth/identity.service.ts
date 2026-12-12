@@ -25,28 +25,15 @@ export class IdentityService {
     external: ExternalIdentity,
   ): Promise<UserRecord> {
     const existing = await this.repo.findUserByIdentity(provider.id, external.subject);
-    if (existing) {
-      this.assertActive(existing);
-      const patch: { displayName?: string; avatarUrl?: string } = {};
-      if (external.name && external.name !== existing.displayName)
-        patch.displayName = external.name;
-      if (external.picture && external.picture !== existing.avatarUrl)
-        patch.avatarUrl = external.picture;
-      if (Object.keys(patch).length > 0) await this.repo.updateProfile(existing.id, patch);
-      return { ...existing, ...patch };
-    }
+    if (existing) return this.refreshProfile(existing, external);
     const identity = {
       provider: provider.id,
       subject: external.subject,
       email: external.email ?? null,
     };
     if (provider.linkByEmail && external.email && external.emailVerified) {
-      const byEmail = await this.repo.findUserByEmail(external.email);
-      if (byEmail) {
-        this.assertActive(byEmail);
-        await this.repo.linkIdentity(byEmail.id, identity);
-        return byEmail;
-      }
+      const linked = await this.linkByEmail(external.email, identity);
+      if (linked) return linked;
     }
     const emailTaken = external.email ? await this.repo.findUserByEmail(external.email) : null;
     return this.repo.createUser(
@@ -58,6 +45,32 @@ export class IdentityService {
       },
       identity,
     );
+  }
+
+  /** Usuario ya vinculado: actualiza nombre y avatar si el IdP trae valores distintos. */
+  private async refreshProfile(
+    existing: UserRecord,
+    external: ExternalIdentity,
+  ): Promise<UserRecord> {
+    this.assertActive(existing);
+    const patch: { displayName?: string; avatarUrl?: string } = {};
+    if (external.name && external.name !== existing.displayName) patch.displayName = external.name;
+    if (external.picture && external.picture !== existing.avatarUrl)
+      patch.avatarUrl = external.picture;
+    if (Object.keys(patch).length > 0) await this.repo.updateProfile(existing.id, patch);
+    return { ...existing, ...patch };
+  }
+
+  /** Vincula la identidad a un usuario existente con el mismo email verificado, si lo hay. */
+  private async linkByEmail(
+    email: string,
+    identity: { provider: string; subject: string; email: string | null },
+  ): Promise<UserRecord | null> {
+    const byEmail = await this.repo.findUserByEmail(email);
+    if (!byEmail) return null;
+    this.assertActive(byEmail);
+    await this.repo.linkIdentity(byEmail.id, identity);
+    return byEmail;
   }
 
   private assertActive(user: UserRecord): UserRecord {
