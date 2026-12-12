@@ -1,0 +1,42 @@
+# Levanta SÓLO este BFF y lo conecta al stack del platform (Postgres, Redis, Keycloak).
+#   1) cd ../konnectere-platform/compose && docker compose --profile infra --profile idp up -d
+#   2) export NPM_TOKEN=$(gh auth token)           # token con read:packages (no se imprime ni se guarda en la imagen)
+#   3) docker compose up --build
+# Pensado para Docker Desktop (host.docker.internal). En Linux agregar `extra_hosts: ["host.docker.internal:host-gateway"]`.
+# Para desarrollar con recarga usar `pnpm dev` en el host (ver README).
+name: konnectere-auth-bff
+
+services:
+  auth-bff:
+    build:
+      context: .
+      secrets: [npm_token]
+    image: konnectere-auth-bff:local
+    ports:
+      - '3001:3000'
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: info
+      COOKIE_SECURE: 'false'
+      APP_BASE_URL: http://localhost:5173
+      PUBLIC_API_URL: http://localhost:3001
+      ALLOWED_RETURN_ORIGINS: http://localhost:5173
+      DATABASE_URL: postgresql://konnectere:dev-only-postgres-password@host.docker.internal:5432/konnectere_auth
+      REDIS_URL: redis://host.docker.internal:6379
+      LOGIN_STATE_SECRET: ZGV2LW9ubHktbG9naW4tc3RhdGUtc2VjcmV0LTMyYiE=
+      AUTH_PROVIDERS: keycloak,local
+      AUTH_KEYCLOAK_TYPE: oidc
+      AUTH_KEYCLOAK_ISSUER: http://host.docker.internal:8081/realms/konnectere
+      AUTH_KEYCLOAK_ALLOW_INSECURE: 'true'
+      AUTH_KEYCLOAK_CLIENT_ID: konnectere-auth-bff
+      AUTH_KEYCLOAK_CLIENT_SECRET: dev-only-client-secret-change-me
+      AUTH_KEYCLOAK_PERMISSIONS_CLAIM_PATH: resource_access.*.roles
+      AUTH_KEYCLOAK_ROLES_CLAIM_PATH: realm_access.roles
+      AUTH_LOCAL_TYPE: local
+      AUTH_LOCAL_PERMISSIONS_SOURCE: database
+    # Migraciones al arrancar (idempotente) y luego la app.
+    command: ['sh', '-c', 'node_modules/.bin/prisma migrate deploy && node dist/main.js']
+
+secrets:
+  npm_token:
+    environment: NPM_TOKEN

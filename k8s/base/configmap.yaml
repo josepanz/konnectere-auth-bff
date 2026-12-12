@@ -1,0 +1,22 @@
+# konnectere:keep
+# Variables NO sensibles. Los secretos (DATABASE_URL, REDIS_URL, LOGIN_STATE_SECRET, SESSION_JWT_KEYS,
+# AUTH_<ID>_CLIENT_SECRET) van en el Secret `konnectere-auth-bff-secrets` (ver secret.example.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: konnectere-auth-bff
+data:
+  LOG_LEVEL: info
+  TRUST_PROXY: 'true'
+  COOKIE_SECURE: 'true'
+  SWAGGER_ENABLED: 'false'
+  SESSION_STRATEGY: redis
+  SESSION_IDLE_TTL_SECONDS: '1800'
+  SESSION_ABSOLUTE_TTL_SECONDS: '28800'
+  # Ajustar por ambiente en los overlays (configMapGenerator / patches):
+  APP_BASE_URL: https://app.example.test
+  PUBLIC_API_URL: https://app.example.test
+  ALLOWED_RETURN_ORIGINS: https://app.example.test
+  AUTH_PROVIDERS: local
+  AUTH_LOCAL_TYPE: local
+  AUTH_LOCAL_PERMISSIONS_SOURCE: database
