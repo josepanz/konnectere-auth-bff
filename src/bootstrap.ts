@@ -28,6 +28,7 @@ function setupSwagger(app: INestApplication, version: string): void {
       .setDescription('BFF de autenticación: proveedores OIDC y local, sesión por cookie httpOnly')
       .setVersion(version)
       .addCookieAuth('knx_sid')
+      .addApiKey({ type: 'apiKey', name: 'X-Api-Key', in: 'header' }, 'api-key')
       .build(),
   );
   SwaggerModule.setup(`${GLOBAL_PREFIX}/docs`, app, document);
