@@ -458,7 +458,8 @@ describe.each(['redis', 'jwt'] as const)('auth-bff e2e (estrategia %s)', (strate
   });
 
   it('health y docs', async () => {
-    await http.get(`${B}/health`).expect(200);
+    const health = await http.get(`${B}/health`).expect(200);
+    expect(health.headers['x-service-version']).toBe('test');
     const ready = await http.get(`${B}/health/ready`);
     expect(ready.status).toBe(200);
     await http.get(`${B}/docs`).expect(200);
