@@ -21,7 +21,7 @@ spec:
       labels:
         app.kubernetes.io/name: konnectere-auth-bff
     spec:
-      serviceAccountName: app
+      serviceAccountName: konnectere-auth-bff
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 30
       securityContext:
