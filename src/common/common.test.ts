@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { extractBoolean, extractFirst, extractStrings } from './claim-path.js';
 import { decodeJwtPayload } from './jwt.js';
 import { resolveReturnTo } from './return-to.js';
+import { stripTrailingSlashes } from './strip-slashes.js';
 import { loadConfig, ConfigError } from '../config/app-config.js';
 import { ProviderConfigError } from '../config/providers-config.js';
 import { testEnv } from '../../test/support/env.js';
@@ -176,5 +177,20 @@ describe('loadConfig', () => {
       }),
     );
     expect(cfg.providers[2]?.permissionsSource).toEqual(['claims', 'database']);
+  });
+});
+
+describe('stripTrailingSlashes', () => {
+  it('quita todas las barras finales y conserva el resto', () => {
+    expect(stripTrailingSlashes('https://app.test///')).toBe('https://app.test');
+    expect(stripTrailingSlashes('https://app.test/a/b')).toBe('https://app.test/a/b');
+    expect(stripTrailingSlashes('///')).toBe('');
+    expect(stripTrailingSlashes('')).toBe('');
+  });
+
+  it('es lineal con entradas patológicas', () => {
+    const started = Date.now();
+    expect(stripTrailingSlashes(`${'/'.repeat(200_000)}x`)).toBe(`${'/'.repeat(200_000)}x`);
+    expect(Date.now() - started).toBeLessThan(500);
   });
 });

@@ -36,6 +36,13 @@ export interface Resolution extends PermissionState {
 
 export type ResolveMode = 'all' | 'reload' | 'stale';
 
+export interface ResolveOptions {
+  mode: ResolveMode;
+  previous?: PermissionState | undefined;
+  atLogin?: boolean;
+  now?: number;
+}
+
 export class PermissionSourceError extends Error {
   constructor(message: string) {
     super(message);
@@ -60,60 +67,65 @@ export class PermissionsService {
    * - `stale`: reutiliza todo y recarga el endpoint sólo si venció su cache.
    * `atLogin` + `onFailure=fail_login` convierte un fallo del endpoint en error; si no, se aplica `deny`.
    */
-  async resolve(
-    ctx: PermissionContext,
-    options: {
-      mode: ResolveMode;
-      previous?: PermissionState | undefined;
-      atLogin?: boolean;
-      now?: number;
-    },
-  ): Promise<Resolution> {
+  async resolve(ctx: PermissionContext, options: ResolveOptions): Promise<Resolution> {
     const now = options.now ?? Date.now();
     const parts: PermissionState['parts'] = {};
     let roles: string[] = [];
     let endpointFetchedAt = options.previous?.endpointFetchedAt;
 
     for (const source of ctx.provider.permissionsSource) {
-      if (source === 'claims' || source === 'database') {
-        const recompute =
-          source === 'claims'
-            ? options.mode === 'all' && ctx.claims !== undefined
-            : options.mode !== 'stale';
-        const kept = options.previous?.parts[source];
-        if (!recompute && kept) {
-          parts[source] = kept;
-        } else {
-          const result = source === 'claims' ? this.fromClaims(ctx) : await this.fromDatabase(ctx);
-          parts[source] = result.permissions;
-          roles = roles.concat(result.roles);
-        }
+      if (source === 'endpoint') {
+        const outcome = await this.resolveEndpoint(ctx, options, endpointFetchedAt, now);
+        parts.endpoint = outcome.permissions;
+        endpointFetchedAt = outcome.fetchedAt;
         continue;
       }
-      const cfg = ctx.provider.endpoint as EndpointSourceConfig;
-      const previous = options.previous?.parts.endpoint;
-      const stale =
-        endpointFetchedAt === undefined || now - endpointFetchedAt >= cfg.ttlSeconds * 1000;
-      const reload = options.mode !== 'stale' || stale || !previous;
-      if (!reload) {
-        parts.endpoint = previous;
-        continue;
-      }
-      try {
-        parts.endpoint = await this.fromEndpoint(ctx, cfg);
-        endpointFetchedAt = now;
-      } catch (error) {
-        if (options.atLogin && cfg.onFailure === 'fail_login') throw error;
-        this.logger.warn(
-          `Endpoint de permisos falló (${ctx.provider.id}): ${error instanceof Error ? error.message : 'error'}; se aplica deny`,
-        );
-        parts.endpoint = [];
-        endpointFetchedAt = now;
-      }
+      const outcome = await this.resolveLocalSource(source, ctx, options);
+      parts[source] = outcome.permissions;
+      roles = roles.concat(outcome.roles);
     }
 
     const permissions = [...new Set(Object.values(parts).flat())];
     return { parts, permissions, roles: [...new Set(roles)], endpointFetchedAt };
+  }
+
+  /** Fuentes `claims` y `database`: se recalculan o se reutiliza lo previo según el modo. */
+  private async resolveLocalSource(
+    source: 'claims' | 'database',
+    ctx: PermissionContext,
+    options: ResolveOptions,
+  ): Promise<{ permissions: string[]; roles: string[] }> {
+    const recompute =
+      source === 'claims'
+        ? options.mode === 'all' && ctx.claims !== undefined
+        : options.mode !== 'stale';
+    const kept = options.previous?.parts[source];
+    if (!recompute && kept) return { permissions: kept, roles: [] };
+    return source === 'claims' ? this.fromClaims(ctx) : await this.fromDatabase(ctx);
+  }
+
+  /** Fuente `endpoint`: reutiliza la parte previa si no venció; ante fallo aplica `deny` salvo `fail_login`. */
+  private async resolveEndpoint(
+    ctx: PermissionContext,
+    options: ResolveOptions,
+    fetchedAt: number | undefined,
+    now: number,
+  ): Promise<{ permissions: string[]; fetchedAt: number | undefined }> {
+    const cfg = ctx.provider.endpoint as EndpointSourceConfig;
+    const previous = options.previous?.parts.endpoint;
+    const stale = fetchedAt === undefined || now - fetchedAt >= cfg.ttlSeconds * 1000;
+    if (options.mode === 'stale' && !stale && previous) {
+      return { permissions: previous, fetchedAt };
+    }
+    try {
+      return { permissions: await this.fromEndpoint(ctx, cfg), fetchedAt: now };
+    } catch (error) {
+      if (options.atLogin && cfg.onFailure === 'fail_login') throw error;
+      this.logger.warn(
+        `Endpoint de permisos falló (${ctx.provider.id}): ${error instanceof Error ? error.message : 'error'}; se aplica deny`,
+      );
+      return { permissions: [], fetchedAt: now };
+    }
   }
 
   private fromClaims(ctx: PermissionContext): { permissions: string[]; roles: string[] } {
