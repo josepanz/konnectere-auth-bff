@@ -8,3 +8,5 @@ minimumReleaseAgeExclude:
   - '@josepanz/*'
   - eslint-scope@9.1.3
   - eslint@10.17.0
+overrides:
+  effect: '>=3.22.1 <4'

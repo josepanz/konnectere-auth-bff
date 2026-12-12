@@ -1,6 +1,17 @@
 import { randomUUID } from 'node:crypto';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import type { RedisWritable } from '@konnectere/bff-kit';
 import type { OidcProviderConfig } from '../../src/config/providers-config.js';
+import {
+  AdminRepository,
+  type AdminPermission,
+  type AdminRole,
+  type AdminUserDetail,
+  type AdminUserSummary,
+  type LoginEventFilter,
+  type NewAdminUser,
+  type UserListFilter,
+} from '../../src/admin/admin.repository.js';
 import {
   AuthRepository,
   type IdentityInput,
@@ -32,6 +43,9 @@ export class FakeRedis implements RedisWritable {
   }
   async ping() {
     return 'PONG';
+  }
+  async scan(_cursor: string, ..._args: (string | number)[]): Promise<[string, string[]]> {
+    return ['0', [...this.data.keys()].filter((k) => k.startsWith('knx:sess:'))];
   }
 }
 
@@ -214,5 +228,230 @@ export class InMemoryAuthRepository extends AuthRepository {
   grant(userId: string, role: string, permissions: string[]): void {
     this.roles.set(role, { name: role, permissions });
     this.userRoles.push({ userId, role });
+  }
+}
+
+/** Repositorio administrativo en memoria sobre los usuarios del `InMemoryAuthRepository`. */
+export class InMemoryAdminRepository extends AdminRepository {
+  readonly roles = new Map<string, { id: string; name: string; description: string | null }>();
+  readonly permissions = new Map<string, AdminPermission>();
+  readonly rolePerms = new Set<string>(); // `${roleId}|${permissionId}`
+  readonly userRoleLinks = new Set<string>(); // `${userId}|${roleId}`
+  private seq = 0;
+
+  constructor(private readonly auth: InMemoryAuthRepository) {
+    super();
+  }
+
+  private id(): string {
+    this.seq += 1;
+    return `00000000-0000-7000-8000-${String(this.seq).padStart(12, '0')}`;
+  }
+
+  private user(id: string) {
+    const user = this.auth.users.get(id);
+    if (!user) throw new NotFoundException('Usuario no encontrado');
+    return user;
+  }
+
+  private summary(id: string): AdminUserSummary {
+    const u = this.user(id);
+    return {
+      id: u.id,
+      email: u.email,
+      username: u.username,
+      displayName: u.displayName,
+      status: u.status,
+      lockedUntil: u.lockedUntil,
+      createdAt: new Date(0),
+      providers: [
+        ...new Set(this.auth.identities.filter((i) => i.userId === id).map((i) => i.provider)),
+      ],
+      roles: [...this.userRoleLinks]
+        .filter((l) => l.startsWith(`${id}|`))
+        .map((l) => this.roles.get(l.split('|')[1] as string) as { id: string; name: string })
+        .map((r) => ({ id: r.id, name: r.name })),
+    };
+  }
+
+  async listUsers(f: UserListFilter) {
+    const q = f.q?.toLowerCase();
+    return [...this.auth.users.values()]
+      .filter((u) => !f.status || u.status === f.status)
+      .filter(
+        (u) => !q || [u.email, u.username, u.displayName].some((v) => v?.toLowerCase().includes(q)),
+      )
+      .map((u) => u.id)
+      .sort()
+      .reverse()
+      .filter((id) => !f.cursor || id < f.cursor)
+      .slice(0, f.limit)
+      .map((id) => this.summary(id));
+  }
+
+  async getUser(id: string): Promise<AdminUserDetail> {
+    const u = this.user(id);
+    const sum = this.summary(id);
+    const permissions = sum.roles.flatMap((r) =>
+      [...this.rolePerms]
+        .filter((l) => l.startsWith(`${r.id}|`))
+        .map((l) => this.permissions.get(l.split('|')[1] as string)?.name as string),
+    );
+    return {
+      ...sum,
+      avatarUrl: u.avatarUrl,
+      failedAttempts: u.failedAttempts,
+      hasPassword: u.passwordHash !== null,
+      updatedAt: new Date(0),
+      identities: this.auth.identities
+        .filter((i) => i.userId === id)
+        .map((i, n) => ({
+          id: `00000000-0000-4000-8000-${String(n + 1).padStart(12, '0')}`,
+          provider: i.provider,
+          subject: i.subject,
+          email: i.email ?? null,
+          createdAt: new Date(0),
+        })),
+      permissions: [...new Set(permissions)].sort(),
+    };
+  }
+
+  async createUser(user: NewAdminUser) {
+    for (const roleId of user.roleIds) {
+      if (![...this.roles.values()].some((r) => r.id === roleId)) {
+        throw new NotFoundException('Rol no encontrado');
+      }
+    }
+    const created = await this.auth.createUser({
+      email: user.email ?? null,
+      username: user.username ?? null,
+      displayName: user.displayName ?? null,
+      passwordHash: user.passwordHash,
+    });
+    user.roleIds.forEach((r) => this.userRoleLinks.add(`${created.id}|${r}`));
+    return this.getUser(created.id);
+  }
+
+  async updateUser(
+    id: string,
+    patch: { email?: string | null; username?: string | null; displayName?: string | null },
+  ) {
+    Object.assign(this.user(id), patch);
+  }
+  async setUserStatus(id: string, status: 'ACTIVE' | 'DISABLED') {
+    this.user(id).status = status;
+  }
+  async unlockUser(id: string) {
+    Object.assign(this.user(id), { failedAttempts: 0, lockedUntil: null });
+  }
+  async deleteIdentity(userId: string, identityId: string) {
+    const index = Number(identityId.slice(-12)) - 1;
+    const mine = this.auth.identities.filter((i) => i.userId === userId);
+    const target = mine[index];
+    if (!target) throw new NotFoundException('Identidad no encontrada');
+    this.auth.identities.splice(this.auth.identities.indexOf(target), 1);
+  }
+  async addUserRole(userId: string, roleId: string) {
+    this.user(userId);
+    if (![...this.roles.values()].some((r) => r.id === roleId)) throw new NotFoundException('Rol');
+    this.userRoleLinks.add(`${userId}|${roleId}`);
+  }
+  async removeUserRole(userId: string, roleId: string) {
+    this.userRoleLinks.delete(`${userId}|${roleId}`);
+  }
+
+  private role(id: string): AdminRole {
+    const r = this.roles.get(id);
+    if (!r) throw new NotFoundException('Rol no encontrado');
+    return {
+      ...r,
+      createdAt: new Date(0),
+      userCount: [...this.userRoleLinks].filter((l) => l.endsWith(`|${id}`)).length,
+      permissions: [...this.rolePerms]
+        .filter((l) => l.startsWith(`${id}|`))
+        .map((l) => this.permissions.get(l.split('|')[1] as string) as AdminPermission),
+    };
+  }
+  async listRoles() {
+    return [...this.roles.keys()].map((id) => this.role(id));
+  }
+  async getRole(id: string) {
+    return this.role(id);
+  }
+  async createRole(data: {
+    name: string;
+    description?: string | undefined;
+    permissionIds: string[];
+  }) {
+    if ([...this.roles.values()].some((r) => r.name === data.name))
+      throw new ConflictException('dup');
+    const id = this.id();
+    this.roles.set(id, { id, name: data.name, description: data.description ?? null });
+    data.permissionIds.forEach((p) => this.rolePerms.add(`${id}|${p}`));
+    return this.role(id);
+  }
+  async updateRole(
+    id: string,
+    patch: { name?: string | undefined; description?: string | null | undefined },
+  ) {
+    const r = this.roles.get(id);
+    if (!r) throw new NotFoundException('Rol no encontrado');
+    if (patch.name !== undefined) r.name = patch.name;
+    if (patch.description !== undefined) r.description = patch.description;
+    return this.role(id);
+  }
+  async deleteRole(id: string) {
+    if (!this.roles.delete(id)) throw new NotFoundException('Rol no encontrado');
+  }
+  async setRolePermissions(roleId: string, permissionIds: string[]) {
+    this.role(roleId);
+    [...this.rolePerms]
+      .filter((l) => l.startsWith(`${roleId}|`))
+      .forEach((l) => this.rolePerms.delete(l));
+    permissionIds.forEach((p) => this.rolePerms.add(`${roleId}|${p}`));
+    return this.role(roleId);
+  }
+  async addRolePermission(roleId: string, permissionId: string) {
+    this.role(roleId);
+    this.rolePerms.add(`${roleId}|${permissionId}`);
+  }
+  async removeRolePermission(roleId: string, permissionId: string) {
+    this.rolePerms.delete(`${roleId}|${permissionId}`);
+  }
+
+  async listPermissions() {
+    return [...this.permissions.values()];
+  }
+  async createPermission(data: { name: string; description?: string | undefined }) {
+    if ([...this.permissions.values()].some((p) => p.name === data.name))
+      throw new ConflictException('dup');
+    const permission = {
+      id: this.id(),
+      name: data.name,
+      description: data.description ?? null,
+      createdAt: new Date(0),
+    };
+    this.permissions.set(permission.id, permission);
+    return permission;
+  }
+  async updatePermission(
+    id: string,
+    patch: { name?: string | undefined; description?: string | null | undefined },
+  ) {
+    const p = this.permissions.get(id);
+    if (!p) throw new NotFoundException('Permiso no encontrado');
+    if (patch.name !== undefined) p.name = patch.name;
+    if (patch.description !== undefined) p.description = patch.description;
+    return p;
+  }
+  async deletePermission(id: string) {
+    if (!this.permissions.delete(id)) throw new NotFoundException('Permiso no encontrado');
+  }
+  async listLoginEvents(f: LoginEventFilter) {
+    return this.auth.events
+      .filter((e) => (!f.subject || e.subject === f.subject) && (!f.type || e.type === f.type))
+      .filter((e) => !f.cursor || e.id < f.cursor)
+      .sort((a, b) => b.seq - a.seq)
+      .slice(0, f.limit);
   }
 }

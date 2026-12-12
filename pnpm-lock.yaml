@@ -181,16 +181,19 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  effect: '>=3.22.1 <4'
+
 importers:
 
   .:
     dependencies:
       '@konnectere/bff-kit':
-        specifier: npm:@josepanz/konnectere-bff-kit@^1.1.0
-        version: '@josepanz/konnectere-bff-kit@1.1.0(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1))(@nestjs/core@12.6.3)(react-router@8.5.4(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1)'
+        specifier: npm:@josepanz/konnectere-bff-kit@^1.2.0
+        version: '@josepanz/konnectere-bff-kit@1.2.1(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1))(@nestjs/core@12.6.3)(react-router@8.5.4(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1)'
       '@konnectere/contracts':
-        specifier: npm:@josepanz/konnectere-contracts@^1.1.0
-        version: '@josepanz/konnectere-contracts@1.1.0(react-router@8.5.4(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))'
+        specifier: npm:@josepanz/konnectere-contracts@^1.2.0
+        version: '@josepanz/konnectere-contracts@1.2.1(react-router@8.5.4(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))'
       '@nestjs/common':
         specifier: 12.6.3
         version: 12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1)
@@ -602,8 +605,8 @@ packages:
   '@isaacs/nonrecursive-glob-match@1.1.0':
     resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
 
-  '@josepanz/konnectere-bff-kit@1.1.0':
-    resolution: {integrity: sha512-hqWdWTXnZdS+9D47A4KszpkxTR+klDETFUmv7zpcY/xxCY2WUYbEowIaFJEQ1z6uwcoT36rOuDn8Ai9XPnfNxA==, tarball: https://npm.pkg.github.com/download/@josepanz/konnectere-bff-kit/1.1.0/49df48a37673cb8b1cb15dd2649c93a6318f3583}
+  '@josepanz/konnectere-bff-kit@1.2.1':
+    resolution: {integrity: sha512-7/CQ7ELPOAPpt9xTLqgRfU7Cpg2albvgWkusswB0SV12wm3kRHeYULDLLqILowdq3143Jgf/crDom+VCYA1kcw==, tarball: https://npm.pkg.github.com/download/@josepanz/konnectere-bff-kit/1.2.1/bd396d204f435aeba6dd44084c700ac7475920d0}
     peerDependencies:
       '@nestjs/common': ^12.6.0
       '@nestjs/core': ^12.6.0
@@ -613,8 +616,8 @@ packages:
   '@josepanz/konnectere-commitlint-config@1.1.0':
     resolution: {integrity: sha512-+thIuXjiL3Ea7XrWMVD34GfrTrCupi2zhpZNL2u6hvMrpgql7F3BJQjjUrTFT93RSQhtCQhovZOcSlEuy1pf2A==, tarball: https://npm.pkg.github.com/download/@josepanz/konnectere-commitlint-config/1.1.0/0a48078c39453b0b417ac46d6d86916f9156fffa}
 
-  '@josepanz/konnectere-contracts@1.1.0':
-    resolution: {integrity: sha512-fFKJgIRNlkRs4T5Y2nZ68cigrjen59PdhgAVPFBDd0KRSY9Nfwfrs3Ztn61mNQAVUpzXHLiu+5x4DKXYR016ag==, tarball: https://npm.pkg.github.com/download/@josepanz/konnectere-contracts/1.1.0/8f8c0876bbf5b3e7ca799aa4ecf4fea972716d6c}
+  '@josepanz/konnectere-contracts@1.2.1':
+    resolution: {integrity: sha512-VyrmrNQRhOQBNcGnXZYrWE7UU0EREAgh6xkofdn4HPg3pnk8Zg4727M/+yaAfMmOiWvkV06eK2JppA82OpN/4Q==, tarball: https://npm.pkg.github.com/download/@josepanz/konnectere-contracts/1.2.1/6282eb81f01dd9a8954a12b49aa37cb3d749b871}
     peerDependencies:
       react-router: ^8.5.0
 
@@ -2128,8 +2131,8 @@ packages:
   ee-first@1.1.1:
     resolution: {integrity: sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow==}
 
-  effect@3.20.0:
-    resolution: {integrity: sha512-qMLfDJscrNG8p/aw+IkT9W7fgj50Z4wG5bLBy0Txsxz8iUHjDIkOgO3SV0WZfnQbNG2VJYb0b+rDLMrhM4+Krw==}
+  effect@3.22.6:
+    resolution: {integrity: sha512-9BPRUonaI5QXfm7Ce64XuNtLGuCnOnc/1WtNohCArIPm2MWI9B4X7H4rbcF1hGxRb7pC0l9+7qoftkOfW0zfeg==}
 
   electron-to-chromium@1.5.505:
     resolution: {integrity: sha512-kxiBs+FZMQyYMRjM1JMxwC374KRfarCiFnNSlCkFPEUqFOn2oDc8l3Nq2fEEkCuZ/L67GLJiPlVJkcGQcmnCEQ==}
@@ -4568,9 +4571,9 @@ snapshots:
 
   '@isaacs/nonrecursive-glob-match@1.1.0': {}
 
-  '@josepanz/konnectere-bff-kit@1.1.0(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1))(@nestjs/core@12.6.3)(react-router@8.5.4(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1)':
+  '@josepanz/konnectere-bff-kit@1.2.1(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1))(@nestjs/core@12.6.3)(react-router@8.5.4(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1)':
     dependencies:
-      '@josepanz/konnectere-contracts': 1.1.0(react-router@8.5.4(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
+      '@josepanz/konnectere-contracts': 1.2.1(react-router@8.5.4(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
       '@nestjs/common': 12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1)
       '@nestjs/core': 12.6.3(@nestjs/common@12.6.3(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1))(@nestjs/platform-express@12.6.3)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       ioredis: 6.1.1(supports-color@8.1.1)
@@ -4585,7 +4588,7 @@ snapshots:
     dependencies:
       '@commitlint/config-conventional': 21.3.0
 
-  '@josepanz/konnectere-contracts@1.1.0(react-router@8.5.4(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))':
+  '@josepanz/konnectere-contracts@1.2.1(react-router@8.5.4(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))':
     dependencies:
       react-router: 8.5.4(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       zod: 4.6.7
@@ -4832,7 +4835,7 @@ snapshots:
     dependencies:
       c12: 3.3.4(magicast@0.5.5)
       deepmerge-ts: 8.0.2
-      effect: 3.20.0
+      effect: 3.22.6
       empathic: 2.0.0
     transitivePeerDependencies:
       - magicast
@@ -6061,7 +6064,7 @@ snapshots:
 
   ee-first@1.1.1: {}
 
-  effect@3.20.0:
+  effect@3.22.6:
     dependencies:
       '@standard-schema/spec': 1.1.0
       fast-check: 3.23.2
