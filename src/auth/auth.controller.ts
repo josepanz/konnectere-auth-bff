@@ -103,13 +103,13 @@ export class AuthController {
     const cookies = parseCookies(req.headers.cookie);
     const search = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
     clearLoginStateCookie(res, this.config.cookies);
-    const result = await this.auth.completeOidcLogin(
+    const result = await this.auth.completeOidcLogin({
       providerId,
       search,
-      cookies[LOGIN_STATE_COOKIE],
-      cookies[SESSION_COOKIE],
-      metaOf(req),
-    );
+      stateCookie: cookies[LOGIN_STATE_COOKIE],
+      previousSid: cookies[SESSION_COOKIE],
+      meta: metaOf(req),
+    });
     this.writeSessionCookies(res, result.handle, newCsrfToken());
     res.redirect(302, result.returnTo);
   }
@@ -123,14 +123,14 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const input = parseOrBadRequest(localLoginBody, body);
-    const result = await this.auth.loginLocal(
-      input.provider,
-      input.identifier,
-      input.password,
-      input.returnTo,
-      this.sidOf(req),
-      metaOf(req),
-    );
+    const result = await this.auth.loginLocal({
+      providerId: input.provider,
+      identifier: input.identifier,
+      password: input.password,
+      returnTo: input.returnTo,
+      previousSid: this.sidOf(req),
+      meta: metaOf(req),
+    });
     this.writeSessionCookies(res, result.handle, newCsrfToken());
     return { session: result.session, returnTo: result.returnTo };
   }

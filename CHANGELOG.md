@@ -1,3 +1,21 @@
+## [1.3.0-beta.3](https://github.com/josepanz/konnectere-auth-bff/compare/v1.3.0-beta.2...v1.3.0-beta.3) (2026-12-12)
+
+### Bug Fixes
+
+* **security:** runtime sin npm, corepack ni yarn (hallazgos de Trivy image en el tar de npm) ([616e9ee](https://github.com/josepanz/konnectere-auth-bff/commit/616e9eec18f78f77fb072ac031c05dc50663c04d))
+
+## [1.3.0-beta.2](https://github.com/josepanz/konnectere-auth-bff/compare/v1.3.0-beta.1...v1.3.0-beta.2) (2026-12-12)
+
+### Bug Fixes
+
+* **security:** allowlist del LOGIN_STATE_SECRET de desarrollo en base64 ([d82dd4a](https://github.com/josepanz/konnectere-auth-bff/commit/d82dd4a43cf73eea8ef6a87606c4bd6ccc605731))
+
+## [1.3.0-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.2.3...v1.3.0-beta.1) (2026-12-12)
+
+### Features
+
+* **ci:** job security (gitleaks, Trivy, jscpd) y refactors para sonarjs y límites de tamaño ([dea38ec](https://github.com/josepanz/konnectere-auth-bff/commit/dea38ec2e2b8e12cdca083d68c5f1678e3ca590a))
+
 ## [1.2.3](https://github.com/josepanz/konnectere-auth-bff/compare/v1.2.2...v1.2.3) (2026-12-12)
 
 ### Bug Fixes
