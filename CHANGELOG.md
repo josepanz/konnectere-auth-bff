@@ -1,3 +1,9 @@
+## [1.4.0-beta.3](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.0-beta.2...v1.4.0-beta.3) (2026-12-12)
+
+### Bug Fixes
+
+* **ci:** el deploy espera el Deployment en vez de rollout status -k ([6ee6283](https://github.com/josepanz/konnectere-auth-bff/commit/6ee628310382a3fe22c64282a6b806afd34d5bf2))
+
 ## [1.4.0-beta.2](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.0-beta.1...v1.4.0-beta.2) (2026-12-12)
 
 ### Bug Fixes
