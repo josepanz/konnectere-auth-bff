@@ -342,6 +342,7 @@ flowchart LR
 - `createPrismaClient` (`src/repository/prisma-auth.repository.ts`) devuelve el cliente ya extendido con `auditPrisma`: lo usan el repositorio de auth y el de admin, así que **todas** las escrituras de modelo y `$transaction` (interactivo y por lote) toman el contexto de la request.
 - `auditWiring` (`src/audit/audit-wiring.ts`) crea **un solo cliente** y monta `DataAuditModule.forRoot`, `SecurityAudit` y `AuditAnchorJob`. Con `DATA_AUDIT_ENABLED=false` no hay interceptor, endpoints ni relay; con `AUDIT_EVENTS_ENABLED=false` el sink es nulo y `SecurityAudit.emit` no hace nada.
 - Los jobs o scripts que escriban fuera de una request deben usar `withAuditContext(prisma, { actor: 'job:<nombre>', source: 'job' }, (tx) => ...)`; el seed y los scripts sin contexto quedan como `system:<application_name>`.
+- **Las operaciones de modelo de Prisma son perezosas** (se ejecutan al hacer `await`, no al invocarlas). Dentro de un handler o servicio de Nest el `await` ocurre bajo el interceptor y el contexto se aplica; si se arma una `PrismaPromise` bajo `runWithAuditContext` y se la devuelve sin esperar, se ejecuta fuera del contexto y el trigger registra `system:<app>`. En código propio: `runWithAuditContext(ctx, async () => await prisma.x.update(...))`. El test de integración lo cubre.
 - El motivo del cambio llega por el header `X-Change-Reason` o el campo `reason` del cuerpo (en la API interna lo envía admin-bff).
 
 ### 7.2 Activar en un ambiente
