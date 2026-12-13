@@ -1,6 +1,7 @@
 import { CSRF_COOKIE, SESSION_COOKIE } from '@konnectere/bff-kit';
 import type { Response } from 'express';
 import { randomBytes } from 'node:crypto';
+import { DEVICE_COOKIE } from '../security/device.js';
 
 export const LOGIN_STATE_COOKIE = 'knx_login';
 export const LOGIN_STATE_PATH = '/api/auth/v1';
@@ -75,5 +76,22 @@ export function clearLoginStateCookie(res: Response, settings: CookieSettings): 
     httpOnly: true,
     secure: settings.secure,
     sameSite: 'lax',
+  });
+}
+
+/** Cookie de dispositivo (id aleatorio de larga vida, httpOnly): base de la huella de "dispositivo nuevo". */
+export function setDeviceCookie(
+  res: Response,
+  value: string,
+  maxAgeSeconds: number,
+  settings: CookieSettings,
+): void {
+  res.cookie(DEVICE_COOKIE, value, {
+    httpOnly: true,
+    secure: settings.secure,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: maxAgeSeconds * 1000,
+    ...(settings.domain ? { domain: settings.domain } : {}),
   });
 }

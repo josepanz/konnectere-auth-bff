@@ -14,6 +14,7 @@ import { LoginEventsService, type RequestMeta } from '../events/login-events.ser
 import { InvalidCredentialsError } from '../providers/local.provider.js';
 import { ProviderRegistry } from '../providers/provider.registry.js';
 import type { PublicProvider } from '../providers/provider.types.js';
+import { SecurityEvents } from '../security/security-events.service.js';
 import { slidingExpiry, type SessionTtl } from '../session/session-policy.js';
 import { SecuritySettings } from '../config/security-settings.js';
 import { type AuthSession, toPublicSession, type PublicSession } from './auth-session.js';
@@ -65,6 +66,7 @@ export class AuthService {
     private readonly sessionPerms: SessionPermissions,
     private readonly revoker: SessionRevoker,
     private readonly security: SecuritySettings,
+    private readonly securityEvents: SecurityEvents,
   ) {}
 
   /** TTL de sesión vigente: la inactividad máxima de admin-bff (si está) acotada por el TTL absoluto. */
@@ -173,14 +175,30 @@ export class AuthService {
     });
     const handle = await this.store.rotate(previousSid, data);
     await this.revoker.track(user.id, handle.sid);
+    this.recordOidcLogin(user.id, { providerId, config: provider.config, result }, meta);
+    return { handle, session: toPublicSession(handle.session), returnTo: state.returnTo };
+  }
+
+  private recordOidcLogin(
+    userId: string,
+    login: {
+      providerId: string;
+      config: { hierarchyClaimPaths?: { tenant?: string; group?: string; unit?: string } };
+      result: { identity: { email?: string | undefined }; claims: unknown };
+    },
+    meta: RequestMeta,
+  ): void {
     this.events.record({
-      subject: user.id,
+      subject: userId,
       type: 'LOGIN',
-      provider: providerId,
+      provider: login.providerId,
       method: 'oidc',
       ...meta,
     });
-    return { handle, session: toPublicSession(handle.session), returnTo: state.returnTo };
+    this.securityEvents.afterLogin(userId, login.result.identity.email, meta, {
+      config: login.config,
+      claims: login.result.claims,
+    });
   }
 
   private recordFailure(
@@ -238,6 +256,7 @@ export class AuthService {
     const handle = await this.store.rotate(previousSid, data);
     await this.revoker.track(user.id, handle.sid);
     this.events.record({ subject: user.id, type: 'LOGIN', provider: id, method: 'local', ...meta });
+    this.securityEvents.afterLogin(user.id, user.email ?? undefined, meta);
     return { handle, session: toPublicSession(handle.session), returnTo };
   }
 
@@ -253,6 +272,7 @@ export class AuthService {
   ): Promise<void> {
     const provider = this.registry.local(providerId);
     const userId = await provider.resetPassword(token, password);
+    void this.securityEvents.passwordChanged(userId);
     this.events.record({
       subject: userId,
       type: 'PASSWORD_RESET',

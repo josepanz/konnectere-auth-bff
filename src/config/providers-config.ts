@@ -49,6 +49,11 @@ export interface OidcProviderConfig extends BaseProviderConfig {
   permissionsClaimPath?: string;
   /** Ruta de los roles informativos (`Session.roles`). */
   rolesClaimPath?: string;
+  /**
+   * Rutas de los claims con tenant, grupo y unidad del usuario (opcionales). Si hay alguna, auth-bff las informa a
+   * content (`PUT /internal/users/attributes`) en cada login para la segmentación de broadcasts y anuncios.
+   */
+  hierarchyClaimPaths?: { tenant?: string; group?: string; unit?: string };
   endSession: boolean;
   allowInsecure: boolean;
 }
@@ -157,6 +162,9 @@ function localProvider(base: ProviderBase, get: Get, prefix: string): LocalProvi
   } satisfies LocalProviderConfig;
 }
 
+const optionalPath = (key: 'tenant' | 'group' | 'unit', value: string | undefined) =>
+  value ? { [key]: value } : {};
+
 function oidcClaims(get: Get): OidcProviderConfig['claims'] {
   return {
     subject: get('CLAIM_SUBJECT') ?? 'sub',
@@ -186,6 +194,11 @@ function oidcProvider(base: ProviderBase, get: Get, prefix: string, ctx: Ctx): O
     );
   }
   const rolesClaimPath = get('ROLES_CLAIM_PATH');
+  const hierarchy = {
+    ...optionalPath('tenant', get('TENANT_CLAIM_PATH')),
+    ...optionalPath('group', get('GROUP_CLAIM_PATH')),
+    ...optionalPath('unit', get('UNIT_CLAIM_PATH')),
+  };
   const clientSecret = get('CLIENT_SECRET');
   return {
     ...base,
@@ -198,6 +211,7 @@ function oidcProvider(base: ProviderBase, get: Get, prefix: string, ctx: Ctx): O
     claims: oidcClaims(get),
     ...(permissionsClaimPath ? { permissionsClaimPath } : {}),
     ...(rolesClaimPath ? { rolesClaimPath } : {}),
+    ...(Object.keys(hierarchy).length > 0 ? { hierarchyClaimPaths: hierarchy } : {}),
     endSession: boolOr(get, 'END_SESSION', true),
     allowInsecure,
   } satisfies OidcProviderConfig;
