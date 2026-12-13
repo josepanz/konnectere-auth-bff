@@ -20,3 +20,13 @@ data:
   AUTH_PROVIDERS: local
   AUTH_LOCAL_TYPE: local
   AUTH_LOCAL_PERMISSIONS_SOURCE: database
+  # Envío de reset/invitación vía content (M2M). En production NOTIFIER=log no arranca (ALLOW_LOG_NOTIFIER).
+  # El puerto del Service es 80; content debe tener el id `auth-bff` en SERVICE_API_KEYS con el hash de CONTENT_API_KEY
+  # y la plantilla `password-reset` (la siembra content con SEED_DEFAULT_TEMPLATES=true).
+  NOTIFIER: content
+  CONTENT_INTERNAL_URL: http://konnectere-content/api/content/v1/internal
+  CONTENT_RESET_TEMPLATE: password-reset
+  CONTENT_LOCALE: es
+  CONTENT_TIMEOUT_MS: '5000'
+  # Opcional (activar junto con ADMIN_API_KEY del Secret): settings `security.*` de admin-bff.
+  # ADMIN_INTERNAL_URL: http://konnectere-admin-bff/api/admin/v1/internal

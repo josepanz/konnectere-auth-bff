@@ -33,18 +33,43 @@ export class FakeRedis implements RedisWritable {
   async get(key: string) {
     return this.data.get(key) ?? null;
   }
-  async set(key: string, value: string) {
+  async set(key: string, value: string, ...args: (string | number)[]) {
+    if (args.includes('NX') && this.data.has(key)) return null;
     this.data.set(key, value);
     return 'OK';
   }
+  readonly sets = new Map<string, Set<string>>();
+  readonly ttls = new Map<string, number>();
+  scanCalls = 0;
+  /** Claves de sesión (excluye la marca del índice). */
+  sessionKeys(): string[] {
+    return [...this.data.keys()].filter((k) => k.startsWith('knx:sess:'));
+  }
+  async sadd(key: string, ...members: string[]) {
+    const set = this.sets.get(key) ?? new Set<string>();
+    members.forEach((m) => set.add(m));
+    this.sets.set(key, set);
+    return members.length;
+  }
+  async smembers(key: string) {
+    return [...(this.sets.get(key) ?? [])];
+  }
+  async expire(key: string, seconds: number) {
+    this.ttls.set(key, seconds);
+    return 1;
+  }
   async del(...keys: string[]) {
-    keys.forEach((k) => this.data.delete(k));
+    keys.forEach((k) => {
+      this.data.delete(k);
+      this.sets.delete(k);
+    });
     return keys.length;
   }
   async ping() {
     return 'PONG';
   }
   async scan(_cursor: string, ..._args: (string | number)[]): Promise<[string, string[]]> {
+    this.scanCalls += 1;
     return ['0', [...this.data.keys()].filter((k) => k.startsWith('knx:sess:'))];
   }
 }

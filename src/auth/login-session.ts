@@ -36,6 +36,7 @@ export function buildLoginSession(input: LoginSessionInput): NewSession & Partia
     permissions: resolution.permissions as Permission[],
     permissionParts: resolution.parts,
     ...(resolution.endpointFetchedAt ? { endpointFetchedAt: resolution.endpointFetchedAt } : {}),
+    ...(resolution.databaseLoadedAt ? { databaseLoadedAt: resolution.databaseLoadedAt } : {}),
     expiresAt: slidingExpiry(now, input.policy, now),
     createdAt: now,
     tokens: input.tokens,

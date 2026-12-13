@@ -28,6 +28,7 @@ interface Harness {
   admin: InMemoryAdminRepository;
   redis: FakeRedis;
   resets: { to: string; link: string }[];
+  notify: { delivered: boolean };
 }
 
 async function boot(strategy: 'redis' | 'jwt'): Promise<Harness> {
@@ -41,6 +42,7 @@ async function boot(strategy: 'redis' | 'jwt'): Promise<Harness> {
   const admin = new InMemoryAdminRepository(auth);
   const redis = new FakeRedis();
   const resets: { to: string; link: string }[] = [];
+  const notify = { delivered: true };
   const moduleRef = await Test.createTestingModule({
     imports: [AppModule.forRoot({ env, ...(strategy === 'redis' ? { redis } : {}) })],
   })
@@ -56,13 +58,14 @@ async function boot(strategy: 'redis' | 'jwt'): Promise<Harness> {
     .useValue({
       async sendPasswordReset(p: { to: string; link: string }) {
         resets.push({ to: p.to, link: p.link });
+        return { delivered: notify.delivered };
       },
     })
     .compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>();
   configureApp(app, 'test');
   await app.init();
-  return { app, auth, admin, redis, resets };
+  return { app, auth, admin, redis, resets, notify };
 }
 
 describe.each(['redis', 'jwt'] as const)('API interna de admin (sesión %s)', (strategy) => {
@@ -241,6 +244,13 @@ describe.each(['redis', 'jwt'] as const)('API interna de admin (sesión %s)', (s
     await get('/login-events?type=NOPE').expect(400);
   });
 
+  it('invitation.sent refleja el envío real: false si el notifier no entregó', async () => {
+    h.notify.delivered = false;
+    const res = await post('/users', { email: 'nodeliver@example.test', invite: true }).expect(201);
+    expect(res.body.invitation.sent).toBe(false);
+    h.notify.delivered = true;
+  });
+
   it('revocar sesiones: borra las del usuario (redis) o responde 409 (jwt)', async () => {
     const created = await post('/users', { email: 'rev@example.test', password: GOOD });
     const id = created.body.user.id as string;
@@ -256,7 +266,7 @@ describe.each(['redis', 'jwt'] as const)('API interna de admin (sesión %s)', (s
     h.redis.data.set('knx:sess:d', 'no-json');
     const res = await post(`/users/${id}/sessions/revoke`).expect(200);
     expect(res.body).toEqual({ revoked: 2 });
-    expect([...h.redis.data.keys()].sort()).toEqual(['knx:sess:c', 'knx:sess:d']);
+    expect(h.redis.sessionKeys().sort()).toEqual(['knx:sess:c', 'knx:sess:d']);
     await post('/users/00000000-0000-4000-8000-000000000099/sessions/revoke').expect(404);
   });
 });

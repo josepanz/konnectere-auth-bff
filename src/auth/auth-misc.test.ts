@@ -123,7 +123,9 @@ describe('LoginStateService', () => {
     const svc = new LoginStateService(LOGIN_SECRET);
     const sealed = await svc.seal(state);
     expect(await svc.open(sealed)).toEqual(state);
-    expect(sealed).not.toContain('verifier');
+    // Valores largos del estado en claro: una palabra corta podría aparecer por azar en el base64 aleatorio.
+    expect(sealed).not.toContain(state.returnTo);
+    expect(sealed).not.toContain(JSON.stringify(state));
     expect(await svc.open(`${sealed.slice(0, -3)}AAA`)).toBeNull();
     expect(await svc.open(undefined)).toBeNull();
     expect(

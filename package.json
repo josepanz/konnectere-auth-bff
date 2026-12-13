@@ -1,6 +1,6 @@
 {
   "name": "konnectere-auth-bff",
-  "version": "1.4.3",
+  "version": "1.4.4-beta.3",
   "private": true,
   "description": "konnectere: BFF de autenticación OIDC con sesión en Redis y cookie httpOnly",
   "license": "MIT",
@@ -34,8 +34,8 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "@konnectere/bff-kit": "npm:@josepanz/konnectere-bff-kit@^1.5.0",
-    "@konnectere/contracts": "npm:@josepanz/konnectere-contracts@^1.5.0",
+    "@konnectere/bff-kit": "npm:@josepanz/konnectere-bff-kit@^1.8.0",
+    "@konnectere/contracts": "npm:@josepanz/konnectere-contracts@^1.8.0",
     "@nestjs/common": "12.6.3",
     "@nestjs/core": "12.6.3",
     "@nestjs/platform-express": "12.6.3",
