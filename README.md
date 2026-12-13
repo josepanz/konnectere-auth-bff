@@ -11,6 +11,8 @@ leen con `@konnectere/bff-kit`. El token del IdP nunca llega al browser.
   stateless). Ver ADR 0004 del platform.
 - Decisiones de diseño: ADR 0003, 0004, 0005, 0009 de `konnectere-platform`.
 
+> **Guía técnica completa** (endpoints, configuración, implementación, diagramas y troubleshooting): [`docs/guide/README.md`](./docs/guide/README.md).
+
 ## Flujo
 
 ```mermaid
