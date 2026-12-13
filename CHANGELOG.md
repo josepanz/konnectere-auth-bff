@@ -1,3 +1,13 @@
+## [1.6.0-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.5.0...v1.6.0-beta.1) (2026-12-13)
+
+### Features
+
+* **audit:** auditPrisma, DataAuditModule, relay, outbox y job de anclaje opcionales por config ([e981694](https://github.com/josepanz/konnectere-auth-bff/commit/e9816949ae8dd3677117753666a494b5f4738464))
+* **audit:** eventos de seguridad (login, sesión, contraseña, identidades, roles) por outbox ([8ad331d](https://github.com/josepanz/konnectere-auth-bff/commit/8ad331de8e8e1bb320ad783ec77a3cd7f60f08a5))
+* **db:** migración de auditoría de datos para identidad (usuarios, identidades, roles y permisos) ([81f66a5](https://github.com/josepanz/konnectere-auth-bff/commit/81f66a502ab85476c5040f5b7055fb830ae058d6))
+* **k8s:** variables de auditoría y egress explícito hacia admin-bff ([c3d445b](https://github.com/josepanz/konnectere-auth-bff/commit/c3d445b3bdf1462ad4612dab25ed332445416fef))
+* **seed:** permisos admin:audit.verify y admin:data-audit.read y rol admin-auditor ([37dd612](https://github.com/josepanz/konnectere-auth-bff/commit/37dd6125a07b59f7bcf2d0f0b7734ed9a6cb78de))
+
 ## [1.5.0](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.4...v1.5.0) (2026-12-13)
 
 ### Features
