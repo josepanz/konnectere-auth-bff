@@ -656,7 +656,7 @@ describe('eventos de seguridad hacia content (best-effort)', () => {
       contact: { email: 'ana@example.test' },
     });
     expect((init.headers as Record<string, string>)['idempotency-key']).toMatch(
-      /^pwchanged-[0-9a-f]{40}$/,
+      /^pwchanged-[0-9a-f-]{36}$/,
     );
     await h.app.close();
   });

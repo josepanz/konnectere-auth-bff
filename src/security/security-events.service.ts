@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { extractFirst } from '../common/claim-path.js';
 import type { RequestMeta } from '../events/login-events.service.js';
@@ -55,11 +56,11 @@ export class SecurityEvents {
     if (oidc) void this.content.setAttributes(userId, this.hierarchyOf(oidc.config, oidc.claims));
   }
 
-  async passwordChanged(userId: string, token: string): Promise<void> {
+  async passwordChanged(userId: string): Promise<void> {
     if (!this.content.active) return;
     try {
       const email = (await this.repo.findUserById(userId))?.email ?? undefined;
-      await this.content.passwordChanged(userId, email, token);
+      await this.content.passwordChanged(userId, email, randomUUID());
     } catch (error) {
       this.logger.warn(
         `No se pudo notificar el cambio de contraseña: ${error instanceof Error ? error.message : 'error'}`,

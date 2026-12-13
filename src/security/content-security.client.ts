@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { SERVICE_API_KEY_HEADER } from '@konnectere/bff-kit';
 import type { NotifierConfig } from '../config/app-config.js';
@@ -51,9 +50,9 @@ export class ContentSecurityClient {
     });
   }
 
-  /** `security.password-changed`; `changeId` (p. ej. el hash del token de reset) hace idempotente el reintento. */
+  /** `security.password-changed`; `changeId` identifica el cambio (clave de idempotencia ante reintentos de red). */
   passwordChanged(userId: string, email: string | undefined, changeId: string): Promise<void> {
-    const key = `pwchanged-${createHash('sha256').update(`${userId}:${changeId}`).digest('hex').slice(0, 40)}`;
+    const key = `pwchanged-${changeId}`;
     return this.call('POST', '/notify-user/event', key, {
       eventKey: 'security.password-changed',
       userId,

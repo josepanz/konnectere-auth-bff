@@ -272,7 +272,7 @@ export class AuthService {
   ): Promise<void> {
     const provider = this.registry.local(providerId);
     const userId = await provider.resetPassword(token, password);
-    void this.securityEvents.passwordChanged(userId, token);
+    void this.securityEvents.passwordChanged(userId);
     this.events.record({
       subject: userId,
       type: 'PASSWORD_RESET',
