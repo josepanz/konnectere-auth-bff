@@ -27,6 +27,8 @@ export interface PermissionState {
   /** Resultado por fuente (permisos ya filtrados por formato). */
   parts: Partial<Record<PermissionSourceName, string[]>>;
   endpointFetchedAt?: number | undefined;
+  /** Última lectura de la fuente `database` (epoch ms). */
+  databaseLoadedAt?: number | undefined;
 }
 
 export interface Resolution extends PermissionState {
@@ -41,6 +43,8 @@ export interface ResolveOptions {
   previous?: PermissionState | undefined;
   atLogin?: boolean;
   now?: number;
+  /** Con `stale`: fuerza releer la fuente `database` (su recarga periódica venció). */
+  refreshDatabase?: boolean;
 }
 
 export class PermissionSourceError extends Error {
@@ -72,6 +76,7 @@ export class PermissionsService {
     const parts: PermissionState['parts'] = {};
     let roles: string[] = [];
     let endpointFetchedAt = options.previous?.endpointFetchedAt;
+    let databaseLoadedAt = options.previous?.databaseLoadedAt;
 
     for (const source of ctx.provider.permissionsSource) {
       if (source === 'endpoint') {
@@ -81,12 +86,13 @@ export class PermissionsService {
         continue;
       }
       const outcome = await this.resolveLocalSource(source, ctx, options);
+      if (source === 'database' && outcome.loaded) databaseLoadedAt = now;
       parts[source] = outcome.permissions;
       roles = roles.concat(outcome.roles);
     }
 
     const permissions = [...new Set(Object.values(parts).flat())];
-    return { parts, permissions, roles: [...new Set(roles)], endpointFetchedAt };
+    return { parts, permissions, roles: [...new Set(roles)], endpointFetchedAt, databaseLoadedAt };
   }
 
   /** Fuentes `claims` y `database`: se recalculan o se reutiliza lo previo según el modo. */
@@ -94,14 +100,15 @@ export class PermissionsService {
     source: 'claims' | 'database',
     ctx: PermissionContext,
     options: ResolveOptions,
-  ): Promise<{ permissions: string[]; roles: string[] }> {
+  ): Promise<{ permissions: string[]; roles: string[]; loaded: boolean }> {
     const recompute =
       source === 'claims'
         ? options.mode === 'all' && ctx.claims !== undefined
-        : options.mode !== 'stale';
+        : options.mode !== 'stale' || options.refreshDatabase === true;
     const kept = options.previous?.parts[source];
-    if (!recompute && kept) return { permissions: kept, roles: [] };
-    return source === 'claims' ? this.fromClaims(ctx) : await this.fromDatabase(ctx);
+    if (!recompute && kept) return { permissions: kept, roles: [], loaded: false };
+    const result = source === 'claims' ? this.fromClaims(ctx) : await this.fromDatabase(ctx);
+    return { ...result, loaded: true };
   }
 
   /** Fuente `endpoint`: reutiliza la parte previa si no venció; ante fallo aplica `deny` salvo `fail_login`. */

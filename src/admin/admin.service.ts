@@ -52,7 +52,7 @@ export class AdminService {
     }
     let password = input.password;
     if (password) {
-      const problems = this.passwords.violations(password, provider.config, [
+      const problems = await this.passwords.check(password, provider.config, [
         input.username ?? '',
         input.email?.split('@')[0] ?? '',
       ]);
@@ -129,14 +129,16 @@ export class AdminService {
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + ttlMinutes * 60_000);
     await this.repo.createResetToken(userId, hashResetToken(token), expiresAt);
+    let sent = false;
     if (email) {
-      await this.notifier.sendPasswordReset({
+      const result = await this.notifier.sendPasswordReset({
         to: email,
         link: this.config.passwordResetUrlTemplate.replace('{token}', encodeURIComponent(token)),
         expiresAt,
         userId,
       });
+      sent = result.delivered;
     }
-    return { sent: Boolean(email), expiresAt: expiresAt.toISOString() };
+    return { sent, expiresAt: expiresAt.toISOString() };
   }
 }

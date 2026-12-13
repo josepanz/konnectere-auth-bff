@@ -155,6 +155,7 @@ describe('LocalProvider', () => {
     const notifier: Notifier = {
       async sendPasswordReset(p) {
         sent.push({ to: p.to, link: p.link });
+        return { delivered: true };
       },
     };
     provider = new LocalProvider(
