@@ -68,7 +68,7 @@ export class AuthController {
     if (device.fresh) {
       setDeviceCookie(res, device.id, DEVICE_COOKIE_MAX_AGE_SECONDS, this.config.cookies);
     }
-    return { ...metaOf(req), deviceId: device.id };
+    return { ...metaOf(req), deviceId: device.id, newDevice: device.fresh };
   }
 
   private sidOf(req: Request): string | undefined {
@@ -155,9 +155,9 @@ export class AuthController {
   @ApiOperation({
     summary: 'Solicita reset de contraseña (siempre 202, no revela si el usuario existe)',
   })
-  async forgot(@Body() body: unknown): Promise<{ accepted: true }> {
+  async forgot(@Body() body: unknown, @Req() req: Request): Promise<{ accepted: true }> {
     const input = parseOrBadRequest(forgotBody, body);
-    await this.auth.requestPasswordReset(input.provider, input.identifier);
+    await this.auth.requestPasswordReset(input.provider, input.identifier, metaOf(req));
     return { accepted: true };
   }
 

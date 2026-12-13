@@ -116,7 +116,7 @@ export class InternalUsersController {
   @HttpCode(204)
   @ApiOperation({ summary: 'Desvincula una identidad' })
   deleteIdentity(@Param('id') id: string, @Param('identityId') identityId: string) {
-    return this.admin.deleteIdentity(
+    return this.service.unlinkIdentity(
       parseOrBadRequest(idParam, id),
       parseOrBadRequest(idParam, identityId),
     );
@@ -126,17 +126,14 @@ export class InternalUsersController {
   @HttpCode(204)
   @ApiOperation({ summary: 'Asigna un rol (idempotente)' })
   addRole(@Param('id') id: string, @Param('roleId') roleId: string) {
-    return this.admin.addUserRole(
-      parseOrBadRequest(idParam, id),
-      parseOrBadRequest(idParam, roleId),
-    );
+    return this.service.addRole(parseOrBadRequest(idParam, id), parseOrBadRequest(idParam, roleId));
   }
 
   @Delete('users/:id/roles/:roleId')
   @HttpCode(204)
   @ApiOperation({ summary: 'Quita un rol (idempotente)' })
   removeRole(@Param('id') id: string, @Param('roleId') roleId: string) {
-    return this.admin.removeUserRole(
+    return this.service.removeRole(
       parseOrBadRequest(idParam, id),
       parseOrBadRequest(idParam, roleId),
     );
