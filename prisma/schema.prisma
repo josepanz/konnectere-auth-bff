@@ -25,21 +25,28 @@ enum UserStatus {
 
 /// Usuario de la plataforma (uno por persona; puede tener varias identidades).
 model User {
-  id             String     @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  email          String?    @unique
-  username       String?    @unique
-  displayName    String?    @map("display_name")
-  avatarUrl      String?    @map("avatar_url")
-  status         UserStatus @default(ACTIVE)
+  id              String     @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  email           String?    @unique
+  username        String?    @unique
+  displayName     String?    @map("display_name")
+  avatarUrl       String?    @map("avatar_url")
+  status          UserStatus @default(ACTIVE)
   /// Hash argon2id; sólo para el proveedor local.
-  passwordHash   String?    @map("password_hash")
-  failedAttempts Int        @default(0) @map("failed_attempts")
-  lockedUntil    DateTime?  @map("locked_until") @db.Timestamptz(3)
-  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  passwordHash    String?    @map("password_hash")
+  failedAttempts  Int        @default(0) @map("failed_attempts")
+  lockedUntil     DateTime?  @map("locked_until") @db.Timestamptz(3)
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy       String?    @map("created_by")
+  lastChangedAt   DateTime?  @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?    @map("last_changed_by")
+  changedReason   String?    @map("changed_reason")
+  audVersion      Int        @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?    @map("change_signature")
 
-  identities UserIdentity[]
-  roles      UserRole[]
+  identities  UserIdentity[]
+  roles       UserRole[]
   resetTokens PasswordResetToken[]
 
   @@map("user")
@@ -47,12 +54,19 @@ model User {
 
 /// Vínculo usuario <-> proveedor (proveedor = id de la instancia configurada, ej. `keycloak`, `local`).
 model UserIdentity {
-  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  userId    String   @map("user_id") @db.Uuid
-  provider  String
-  subject   String
-  email     String?
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  provider        String
+  subject         String
+  email           String?
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy       String?   @map("created_by")
+  lastChangedAt   DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?   @map("last_changed_by")
+  changedReason   String?   @map("changed_reason")
+  audVersion      Int       @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?   @map("change_signature")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -62,10 +76,17 @@ model UserIdentity {
 }
 
 model Role {
-  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  name        String   @unique
-  description String?
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name            String    @unique
+  description     String?
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy       String?   @map("created_by")
+  lastChangedAt   DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?   @map("last_changed_by")
+  changedReason   String?   @map("changed_reason")
+  audVersion      Int       @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?   @map("change_signature")
 
   permissions RolePermission[]
   users       UserRole[]
@@ -75,10 +96,17 @@ model Role {
 
 /// Permiso con formato `modulo:recurso.accion` o `platform:admin`.
 model Permission {
-  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  name        String   @unique
-  description String?
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name            String    @unique
+  description     String?
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy       String?   @map("created_by")
+  lastChangedAt   DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?   @map("last_changed_by")
+  changedReason   String?   @map("changed_reason")
+  audVersion      Int       @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?   @map("change_signature")
 
   roles RolePermission[]
 
@@ -86,8 +114,16 @@ model Permission {
 }
 
 model RolePermission {
-  roleId       String @map("role_id") @db.Uuid
-  permissionId String @map("permission_id") @db.Uuid
+  roleId          String    @map("role_id") @db.Uuid
+  permissionId    String    @map("permission_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy       String?   @map("created_by")
+  lastChangedAt   DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?   @map("last_changed_by")
+  changedReason   String?   @map("changed_reason")
+  audVersion      Int       @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?   @map("change_signature")
 
   role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
   permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
@@ -97,8 +133,16 @@ model RolePermission {
 }
 
 model UserRole {
-  userId String @map("user_id") @db.Uuid
-  roleId String @map("role_id") @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  roleId          String    @map("role_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy       String?   @map("created_by")
+  lastChangedAt   DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?   @map("last_changed_by")
+  changedReason   String?   @map("changed_reason")
+  audVersion      Int       @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?   @map("change_signature")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
