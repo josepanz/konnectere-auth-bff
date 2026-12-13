@@ -16,10 +16,12 @@ import {
 import { LoggerModule } from 'nestjs-pino';
 import {
   pinoHttpOptions,
+  notifierProvider,
   providerRegistryFactory,
   sessionModuleOptions,
   throttlerOptions,
 } from './app.module-options.js';
+import { auditWiring } from './audit/audit-wiring.js';
 import { AdminRepository } from './admin/admin.repository.js';
 import { AdminService } from './admin/admin.service.js';
 import { InternalRbacController } from './admin/internal-rbac.controller.js';
@@ -43,16 +45,11 @@ import {
 import { SecuritySettings } from './config/security-settings.js';
 import { SecurityEvents } from './security/security-events.service.js';
 import { ContentSecurityClient } from './security/content-security.client.js';
-import { ContentNotifier } from './providers/content.notifier.js';
-import { LogNotifier, Notifier, PasswordService } from './providers/local.provider.js';
+import { Notifier, PasswordService } from './providers/local.provider.js';
 import { OidcPortFactory, OpenIdClientPortFactory } from './providers/oidc.port.js';
 import { ProviderRegistry } from './providers/provider.registry.js';
 import { AuthRepository } from './repository/auth.repository.js';
-import {
-  PRISMA_CLIENT,
-  PrismaAuthRepository,
-  createPrismaClient,
-} from './repository/prisma-auth.repository.js';
+import { PRISMA_CLIENT, PrismaAuthRepository } from './repository/prisma-auth.repository.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 
 export interface AppModuleOptions {
@@ -64,12 +61,15 @@ export interface AppModuleOptions {
 @Module({})
 export class AppModule implements NestModule {
   static forRoot(options: AppModuleOptions = {}): DynamicModule {
-    const config: AppConfig = loadConfig(options.env ?? process.env);
+    const env = options.env ?? process.env;
+    const config: AppConfig = loadConfig(env);
+    const audit = auditWiring(env, config.databaseUrl);
     return {
       module: AppModule,
       imports: [
         LoggerModule.forRoot({ pinoHttp: pinoHttpOptions(config) }),
         SessionModule.forRoot(sessionModuleOptions(config, options.redis)),
+        ...audit.imports,
         ThrottlerModule.forRoot(throttlerOptions(config)),
         TerminusModule.forRoot({ errorLogStyle: 'json' }),
       ],
@@ -85,7 +85,7 @@ export class AppModule implements NestModule {
         { provide: APP_GUARD, useClass: ThrottlerGuard },
         { provide: APP_FILTER, useClass: ProblemDetailsFilter },
         { provide: HTTP_FETCH, useValue: globalThis.fetch.bind(globalThis) },
-        { provide: PRISMA_CLIENT, useFactory: () => createPrismaClient(config.databaseUrl) },
+        ...audit.providers,
         {
           provide: AuthRepository,
           inject: [PRISMA_CLIENT],
@@ -97,14 +97,7 @@ export class AppModule implements NestModule {
           useFactory: (client: PrismaClient) => new PrismaAdminRepository(client),
         },
         { provide: OidcPortFactory, useClass: OpenIdClientPortFactory },
-        {
-          provide: Notifier,
-          inject: [HTTP_FETCH],
-          useFactory: (fetchImpl: FetchLike) =>
-            config.notifier.kind === 'content'
-              ? new ContentNotifier(config.notifier, fetchImpl)
-              : new LogNotifier(config.notifier.printLinks),
-        },
+        notifierProvider(config),
         {
           provide: ContentSecurityClient,
           inject: [HTTP_FETCH],
