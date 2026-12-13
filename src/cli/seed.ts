@@ -7,7 +7,9 @@ import { PasswordService } from '../providers/local.provider.js';
 import { PrismaClient } from '../generated/prisma/client.js';
 
 const ROLES: Record<string, string[]> = {
-  'platform-admin': ['platform:admin'],
+  'platform-admin': ['platform:admin', 'admin:audit.verify', 'admin:data-audit.read'],
+  // Consulta y verifica la auditoría (eventos, cambios de datos e integridad) sin ser administrador total.
+  'admin-auditor': ['admin:audit.read', 'admin:audit.verify', 'admin:data-audit.read'],
   'content-manager': [
     'content:templates.read',
     'content:templates.write',

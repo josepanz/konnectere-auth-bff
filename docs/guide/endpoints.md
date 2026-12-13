@@ -958,6 +958,24 @@ HTTP/1.1 204 No Content
 
 ---
 
+## Auditoría de datos (montada por `@konnectere/bff-kit`)
+
+Se montan solo con `DATA_AUDIT_ENABLED=true`. Son M2M (`@Public()` + `ServiceAuthGuard`, header `X-Api-Key`; sin CSRF ni sesión) y los consume admin-bff, que los usa para verificar la integridad de esta fuente. No están en el conteo de 38. Errores: `401` (clave ausente o inválida), `400` (parámetro inválido).
+
+| Método y ruta                                                     | Descripción                                                                                                                                                                                                                         |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/auth/v1/internal/data-audit`                            | Cambios de `data_audit_log`, más recientes primero. Query: `table`, `recordId`, `actor`, `traceId`, `from`, `to`, `before` (seq, para paginar hacia atrás), `limit` (máx. 500). Responde `{ items: DataChange[], nextBefore? }`.    |
+| `GET /api/auth/v1/internal/data-audit/records/:table/:id/history` | Historial de un registro con el diff campo a campo de cada versión (`{ source, table, recordId, versions }`).                                                                                                                       |
+| `POST /api/auth/v1/internal/data-audit/verify`                    | Body opcional `{ table, recordId, fromSeq }` (`table` y `recordId` van juntos). Sin ellos verifica la cadena global, las cadenas por registro y las filas vivas. Responde `{ source, scope, ok, checked, failure?, brokenAtSeq? }`. |
+
+Los valores de `password_hash` nunca aparecen (redactados). Ejemplo:
+
+```bash
+curl -s -H "X-Api-Key: $KEY" "http://localhost:3001/api/auth/v1/internal/data-audit?table=user&limit=2"
+```
+
+---
+
 ## Documentación interactiva
 
 `GET /api/auth/v1/docs` (Swagger UI) existe sólo si `SWAGGER_ENABLED=true`. Por defecto está **habilitado fuera de producción** y **deshabilitado en producción**. No es un endpoint de negocio, por eso no está en el conteo de 38.
