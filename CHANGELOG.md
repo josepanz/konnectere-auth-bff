@@ -1,3 +1,9 @@
+## [1.4.4-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.3...v1.4.4-beta.1) (2026-12-13)
+
+### Bug Fixes
+
+* notifier real via content, indice de sesiones, permisos database y settings security ([87020c4](https://github.com/josepanz/konnectere-auth-bff/commit/87020c47fab08d25bf88a12168b1e91ce7ca6a1b))
+
 ## [1.4.3](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.2...v1.4.3) (2026-12-13)
 
 ### Bug Fixes
