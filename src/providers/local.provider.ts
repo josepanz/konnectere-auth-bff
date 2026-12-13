@@ -12,13 +12,20 @@ import { AuthRepository, type UserRecord } from '../repository/auth.repository.j
 import type { AuthProvider, PublicProvider } from './provider.types.js';
 
 /** Envío de notificaciones (reset de contraseña). Sin proveedor de mail atado: se inyecta la implementación. */
+export interface PasswordResetNotice {
+  to: string;
+  link: string;
+  expiresAt: Date;
+  userId: string;
+}
+
+/** `delivered` es verdadero sólo si el mensaje salió de verdad (no simulado ni rechazado). Nunca lanza. */
+export interface NotifyResult {
+  delivered: boolean;
+}
+
 export abstract class Notifier {
-  abstract sendPasswordReset(params: {
-    to: string;
-    link: string;
-    expiresAt: Date;
-    userId: string;
-  }): Promise<void>;
+  abstract sendPasswordReset(params: PasswordResetNotice): Promise<NotifyResult>;
 }
 
 /** Implementación por defecto: registra el evento; el enlace sólo se imprime fuera de producción. */
@@ -30,12 +37,7 @@ export class LogNotifier extends Notifier {
     super();
   }
 
-  async sendPasswordReset(params: {
-    to: string;
-    link: string;
-    expiresAt: Date;
-    userId: string;
-  }): Promise<void> {
+  async sendPasswordReset(params: PasswordResetNotice): Promise<NotifyResult> {
     if (this.printLinks) {
       this.logger.warn(`[DEV] reset de contraseña para ${params.to}: ${params.link}`);
     } else {
@@ -43,7 +45,7 @@ export class LogNotifier extends Notifier {
         `Reset solicitado para el usuario ${params.userId} pero no hay Notifier configurado: no se envió nada`,
       );
     }
-    await Promise.resolve();
+    return Promise.resolve({ delivered: false });
   }
 }
 
@@ -55,7 +57,22 @@ export class InvalidCredentialsError extends UnauthorizedException {
 }
 
 export class PasswordService {
-  constructor(private readonly options: { memoryKiB: number; timeCost: number }) {}
+  constructor(
+    private readonly options: { memoryKiB: number; timeCost: number },
+    /** Piso global de largo mínimo (`security.passwordMinLength` de admin-bff); gana el mayor. */
+    private readonly minLengthFloor?: () => Promise<number | undefined>,
+  ) {}
+
+  /** Como `violations`, aplicando el piso global de largo mínimo si hay. */
+  async check(
+    password: string,
+    config: LocalProviderConfig,
+    hints: string[] = [],
+  ): Promise<string[]> {
+    const floor = (await this.minLengthFloor?.()) ?? 0;
+    const effective = { ...config, passwordMinLength: Math.max(config.passwordMinLength, floor) };
+    return this.violations(password, effective, hints);
+  }
 
   hash(password: string): Promise<string> {
     return argon2.hash(password, {
@@ -172,7 +189,7 @@ export class LocalProvider implements AuthProvider<LocalProviderConfig> {
   async resetPassword(token: string, newPassword: string, now: Date = new Date()): Promise<string> {
     const tokenHash = hashResetToken(token);
     // Se valida la política antes de gastar el token.
-    const problems = this.passwords.violations(newPassword, this.config);
+    const problems = await this.passwords.check(newPassword, this.config);
     if (problems.length > 0)
       throw new UnprocessableEntityException(`Contraseña inválida: ${problems.join('; ')}`);
     const userId = await this.repo.consumeResetToken(tokenHash, now);
@@ -187,7 +204,7 @@ export class LocalProvider implements AuthProvider<LocalProviderConfig> {
     displayName?: string;
     password: string;
   }): Promise<UserRecord> {
-    const problems = this.passwords.violations(params.password, this.config, [
+    const problems = await this.passwords.check(params.password, this.config, [
       params.username ?? '',
       params.email?.split('@')[0] ?? '',
     ]);

@@ -261,8 +261,10 @@ Plantilla completa en [`.env.template`](./.env.template).
 | Proveedores | `AUTH_PROVIDERS` y los bloques `AUTH_<ID>_*`                                                                                                                                                                                                                                                        |
 
 Notas: con `SESSION_STRATEGY=jwt` todos los BFFs del entorno deben compartir `SESSION_JWT_KEYS`; con `redis`, el mismo
-Redis y prefijo `knx:sess:`. El rate limit es en memoria por instancia. Las notificaciones (reset de contraseña) salen
-por la interfaz `Notifier`; la implementación por defecto sólo registra el enlace en desarrollo.
+Redis y prefijo `knx:sess:`. El rate limit es en memoria por instancia. Las notificaciones (reset, invitación) salen
+por `Notifier`: `NOTIFIER=content` las envía por el servicio content (M2M); `log` sólo registra y en producción exige `ALLOW_LOG_NOTIFIER=true`.
+`sessions/revoke` usa un índice Redis por usuario (`knx:usess:<userId>`); los permisos `database` se recargan cada `PERMISSIONS_DB_RELOAD_SECONDS`;
+`security.*` de admin-bff se aplican con `ADMIN_INTERNAL_URL`/`ADMIN_API_KEY`.
 
 ## Correr con el compose del platform
 

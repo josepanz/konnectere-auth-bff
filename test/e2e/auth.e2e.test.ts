@@ -75,6 +75,7 @@ async function boot(
     .useValue({
       async sendPasswordReset(p: { link: string }) {
         resets.push(p.link);
+        return { delivered: true };
       },
     })
     .compile();
@@ -179,8 +180,8 @@ describe.each(['redis', 'jwt'] as const)('auth-bff e2e (estrategia %s)', (strate
       permissions: ['crm:contacts.read'],
     });
     expect(JSON.stringify(session.body)).not.toMatch(/token|refresh/i);
-    if (strategy === 'redis') expect([...h.redis.data.keys()][0]).toMatch(/^knx:sess:/);
-    else expect(h.redis.data.size).toBe(0);
+    if (strategy === 'redis') expect(h.redis.sessionKeys()[0]).toMatch(/^knx:sess:/);
+    else expect(h.redis.sessionKeys()).toHaveLength(0);
 
     // CSRF
     await http.post(`${B}/logout`).set('Cookie', cookie(jar)).expect(403);
@@ -202,7 +203,7 @@ describe.each(['redis', 'jwt'] as const)('auth-bff e2e (estrategia %s)', (strate
     expect(cleared).toMatch(/knx_sid=;/);
     if (strategy === 'redis') {
       await http.get(`${B}/session`).set('Cookie', cookie(jar)).expect(401);
-      expect(h.redis.data.size).toBe(0);
+      expect(h.redis.sessionKeys()).toHaveLength(0);
     }
     expect(h.repo.events.map((e) => e.type)).toEqual(['LOGIN', 'LOGOUT']);
   });
@@ -519,7 +520,7 @@ describe('auth-bff e2e: rate limit, cabeceras y X-Request-Id', () => {
       .query({ code: 'x', state })
       .set('Cookie', cookie(jar));
     expect(res.status).toBe(401);
-    expect(h.redis.data.size).toBe(0);
+    expect(h.redis.sessionKeys()).toHaveLength(0);
     await h.app.close();
   });
 });

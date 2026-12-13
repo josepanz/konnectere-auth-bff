@@ -35,7 +35,13 @@ import { APP_CONFIG, type AppConfig, loadConfig } from './config/app-config.js';
 import { LoginEventsService } from './events/login-events.service.js';
 import { MeController } from './events/me.controller.js';
 import { HealthController } from './health/health.controller.js';
-import { HTTP_FETCH, PermissionsService } from './permissions/permissions.service.js';
+import {
+  HTTP_FETCH,
+  PermissionsService,
+  type FetchLike,
+} from './permissions/permissions.service.js';
+import { SecuritySettings } from './config/security-settings.js';
+import { ContentNotifier } from './providers/content.notifier.js';
 import { LogNotifier, Notifier, PasswordService } from './providers/local.provider.js';
 import { OidcPortFactory, OpenIdClientPortFactory } from './providers/oidc.port.js';
 import { ProviderRegistry } from './providers/provider.registry.js';
@@ -89,8 +95,26 @@ export class AppModule implements NestModule {
           useFactory: (client: PrismaClient) => new PrismaAdminRepository(client),
         },
         { provide: OidcPortFactory, useClass: OpenIdClientPortFactory },
-        { provide: Notifier, useFactory: () => new LogNotifier(!config.isProduction) },
-        { provide: PasswordService, useFactory: () => new PasswordService(config.argon2) },
+        {
+          provide: Notifier,
+          inject: [HTTP_FETCH],
+          useFactory: (fetchImpl: FetchLike) =>
+            config.notifier.kind === 'content'
+              ? new ContentNotifier(config.notifier, fetchImpl)
+              : new LogNotifier(config.notifier.printLinks),
+        },
+        {
+          provide: SecuritySettings,
+          inject: [HTTP_FETCH],
+          useFactory: (fetchImpl: FetchLike) =>
+            new SecuritySettings(config.adminSettings, fetchImpl),
+        },
+        {
+          provide: PasswordService,
+          inject: [SecuritySettings],
+          useFactory: (settings: SecuritySettings) =>
+            new PasswordService(config.argon2, () => settings.passwordMinLength()),
+        },
         {
           provide: LoginStateService,
           useFactory: () => new LoginStateService(config.loginStateSecret),

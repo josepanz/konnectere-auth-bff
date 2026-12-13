@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { APP_CONFIG, type AppConfig } from '../config/app-config.js';
 import type { Permission } from '@konnectere/contracts';
 import {
   PermissionsService,
@@ -12,25 +13,33 @@ import type { AuthSession } from './auth-session.js';
 /** Resolución de permisos sobre sesiones existentes (login, refresh y recarga por TTL del endpoint). */
 @Injectable()
 export class SessionPermissions {
+  private readonly dbReloadSeconds: number;
+
   constructor(
     private readonly registry: ProviderRegistry,
     private readonly permissions: PermissionsService,
-  ) {}
+    @Inject(APP_CONFIG) config: AppConfig,
+  ) {
+    this.dbReloadSeconds = config.permissionsDbReloadSeconds;
+  }
 
   resolve(
     ctx: PermissionContext,
     mode: ResolveMode,
     previous: AuthSession | undefined,
-    atLogin = false,
+    flags: { atLogin?: boolean; refreshDatabase?: boolean } = {},
   ): Promise<Resolution> {
+    const { atLogin = false, refreshDatabase = false } = flags;
     return this.permissions.resolve(ctx, {
       mode,
       atLogin,
+      refreshDatabase,
       ...(previous?.permissionParts
         ? {
             previous: {
               parts: previous.permissionParts,
               endpointFetchedAt: previous.endpointFetchedAt,
+              databaseLoadedAt: previous.databaseLoadedAt,
             },
           }
         : {}),
@@ -41,6 +50,7 @@ export class SessionPermissions {
     session: AuthSession,
     mode: 'reload' | 'stale',
     accessToken: string | undefined = session.tokens.accessToken || undefined,
+    refreshDatabase = false,
   ): Promise<AuthSession> {
     const provider = this.registry.get(session.provider);
     const resolution = await this.resolve(
@@ -53,6 +63,7 @@ export class SessionPermissions {
       },
       mode,
       session,
+      { refreshDatabase },
     );
     return this.withResolution(session, resolution);
   }
@@ -64,10 +75,15 @@ export class SessionPermissions {
       permissions: resolution.permissions as Permission[],
       permissionParts: resolution.parts,
       ...(resolution.endpointFetchedAt ? { endpointFetchedAt: resolution.endpointFetchedAt } : {}),
+      ...(resolution.databaseLoadedAt ? { databaseLoadedAt: resolution.databaseLoadedAt } : {}),
     };
   }
 
-  /** Recarga el endpoint de permisos sólo si su cache venció; si el proveedor ya no existe, deja la sesión. */
+  /**
+   * Recarga lo vencido: el endpoint de permisos cuando venció su TTL y la fuente `database` cuando pasó
+   * `permissionsDbReloadSeconds` desde su última lectura (0 = nunca; sólo login, refresh o recarga forzada).
+   * Si el proveedor ya no existe, deja la sesión.
+   */
   async reloadStale(session: AuthSession): Promise<AuthSession> {
     let provider;
     try {
@@ -75,11 +91,20 @@ export class SessionPermissions {
     } catch {
       return session; // proveedor ya no configurado: se mantiene hasta que expire
     }
+    const now = Date.now();
+    const sources = provider.config.permissionsSource;
     const endpoint = provider.config.endpoint;
-    if (!endpoint || !provider.config.permissionsSource.includes('endpoint')) return session;
-    const fetchedAt = session.endpointFetchedAt;
-    if (fetchedAt !== undefined && Date.now() - fetchedAt < endpoint.ttlSeconds * 1000)
-      return session;
-    return this.apply(session, 'stale');
+    const endpointStale =
+      Boolean(endpoint) &&
+      sources.includes('endpoint') &&
+      (session.endpointFetchedAt === undefined ||
+        now - session.endpointFetchedAt >= (endpoint?.ttlSeconds ?? 0) * 1000);
+    const dbTtl = this.dbReloadSeconds * 1000;
+    const dbStale =
+      dbTtl > 0 &&
+      sources.includes('database') &&
+      now - (session.databaseLoadedAt ?? session.createdAt) >= dbTtl;
+    if (!endpointStale && !dbStale) return session;
+    return this.apply(session, 'stale', undefined, dbStale);
   }
 }

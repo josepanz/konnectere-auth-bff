@@ -9,11 +9,13 @@ import {
 import { SessionStore, type SessionHandle } from '@konnectere/bff-kit';
 import { resolveReturnTo } from '../common/return-to.js';
 import { APP_CONFIG, type AppConfig } from '../config/app-config.js';
+import { SessionRevoker } from '../admin/session-revoker.js';
 import { LoginEventsService, type RequestMeta } from '../events/login-events.service.js';
 import { InvalidCredentialsError } from '../providers/local.provider.js';
 import { ProviderRegistry } from '../providers/provider.registry.js';
 import type { PublicProvider } from '../providers/provider.types.js';
-import { slidingExpiry } from '../session/session-policy.js';
+import { slidingExpiry, type SessionTtl } from '../session/session-policy.js';
+import { SecuritySettings } from '../config/security-settings.js';
 import { type AuthSession, toPublicSession, type PublicSession } from './auth-session.js';
 import { SessionPermissions } from './session-permissions.js';
 import { buildLoginSession } from './login-session.js';
@@ -61,7 +63,16 @@ export class AuthService {
     private readonly events: LoginEventsService,
     private readonly loginState: LoginStateService,
     private readonly sessionPerms: SessionPermissions,
+    private readonly revoker: SessionRevoker,
+    private readonly security: SecuritySettings,
   ) {}
+
+  /** TTL de sesión vigente: la inactividad máxima de admin-bff (si está) acotada por el TTL absoluto. */
+  private async policy(): Promise<SessionTtl> {
+    const { absoluteTtlSeconds, idleTtlSeconds } = this.config.session;
+    const idle = (await this.security.idleTtlSeconds()) ?? idleTtlSeconds;
+    return { idleTtlSeconds: Math.min(idle, absoluteTtlSeconds), absoluteTtlSeconds };
+  }
 
   listProviders(): PublicProvider[] {
     return this.registry.list();
@@ -137,7 +148,7 @@ export class AuthService {
         },
         'all',
         undefined,
-        true,
+        { atLogin: true },
       )
       .catch(() => fail('No se pudieron resolver los permisos', user.id));
 
@@ -152,7 +163,7 @@ export class AuthService {
       displayName: user.displayName,
       avatarUrl: user.avatarUrl,
       resolution,
-      policy: this.config.session,
+      policy: await this.policy(),
       tokens: {
         accessToken: result.tokens.accessToken,
         ...(result.tokens.refreshToken ? { refreshToken: result.tokens.refreshToken } : {}),
@@ -161,6 +172,7 @@ export class AuthService {
       },
     });
     const handle = await this.store.rotate(previousSid, data);
+    await this.revoker.track(user.id, handle.sid);
     this.events.record({
       subject: user.id,
       type: 'LOGIN',
@@ -203,7 +215,7 @@ export class AuthService {
         },
         'all',
         undefined,
-        true,
+        { atLogin: true },
       )
       .catch(() => {
         this.recordFailure(id, 'local', user.id, meta);
@@ -219,11 +231,12 @@ export class AuthService {
       displayName: user.displayName,
       avatarUrl: user.avatarUrl,
       resolution,
-      policy: this.config.session,
+      policy: await this.policy(),
       // Sin tokens de IdP: contrato de StoredSession cumplido con valores vacíos.
       tokens: { accessToken: '', accessTokenExpiresAt: 0 },
     });
     const handle = await this.store.rotate(previousSid, data);
+    await this.revoker.track(user.id, handle.sid);
     this.events.record({ subject: user.id, type: 'LOGIN', provider: id, method: 'local', ...meta });
     return { handle, session: toPublicSession(handle.session), returnTo };
   }
@@ -311,16 +324,14 @@ export class AuthService {
 
   // ---------------------------------------------------------------- internos
 
-  private slide(sid: string, session: AuthSession): Promise<SessionResult> {
+  private async slide(sid: string, session: AuthSession): Promise<SessionResult> {
     const now = Date.now();
     const next: AuthSession = {
       ...session,
-      expiresAt: slidingExpiry(session.createdAt, this.config.session, now),
+      expiresAt: slidingExpiry(session.createdAt, await this.policy(), now),
     };
-    return this.store.touch(sid, next).then((handle) => ({
-      handle,
-      session: toPublicSession(handle.session),
-    }));
+    const handle = await this.store.touch(sid, next);
+    return { handle, session: toPublicSession(handle.session) };
   }
 
   private refreshTokens(
