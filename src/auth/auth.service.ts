@@ -9,6 +9,7 @@ import {
 import { SessionStore, type SessionHandle } from '@konnectere/bff-kit';
 import { resolveReturnTo } from '../common/return-to.js';
 import { APP_CONFIG, type AppConfig } from '../config/app-config.js';
+import { SecurityAudit } from '../audit/security-audit.service.js';
 import { SessionRevoker } from '../admin/session-revoker.js';
 import { LoginEventsService, type RequestMeta } from '../events/login-events.service.js';
 import { InvalidCredentialsError } from '../providers/local.provider.js';
@@ -67,6 +68,7 @@ export class AuthService {
     private readonly revoker: SessionRevoker,
     private readonly security: SecuritySettings,
     private readonly securityEvents: SecurityEvents,
+    private readonly audit: SecurityAudit,
   ) {}
 
   /** TTL de sesión vigente: la inactividad máxima de admin-bff (si está) acotada por el TTL absoluto. */
@@ -131,7 +133,7 @@ export class AuthService {
         return fail('No se pudo completar el login');
       });
     const user = await this.identities
-      .resolveUser(provider.config, result.identity)
+      .resolveUser(provider.config, result.identity, meta)
       .catch((error: unknown) => {
         if (error instanceof ForbiddenException) {
           this.recordFailure(providerId, 'oidc', result.identity.subject, meta);
@@ -221,6 +223,9 @@ export class AuthService {
       const subject =
         error instanceof InvalidCredentialsError ? (error.userId ?? 'anonymous') : 'anonymous';
       this.recordFailure(id, 'local', subject, meta);
+      if (error instanceof InvalidCredentialsError && error.lock) {
+        this.audit.loginLocked(error.userId, id, error.lock, meta);
+      }
       throw error;
     });
     const resolution = await this.sessionPerms
@@ -260,8 +265,17 @@ export class AuthService {
     return { handle, session: toPublicSession(handle.session), returnTo };
   }
 
-  async requestPasswordReset(providerId: string | undefined, identifier: string): Promise<void> {
-    await this.registry.local(providerId).requestPasswordReset(identifier);
+  async requestPasswordReset(
+    providerId: string | undefined,
+    identifier: string,
+    meta: RequestMeta = {},
+  ): Promise<void> {
+    const provider = this.registry.local(providerId);
+    const userId = await provider.requestPasswordReset(identifier);
+    // Solo se audita si el usuario existe; la respuesta HTTP sigue sin revelarlo.
+    if (userId) {
+      this.audit.passwordResetRequested(userId, provider.config.id, meta);
+    }
   }
 
   async resetPassword(
@@ -273,6 +287,7 @@ export class AuthService {
     const provider = this.registry.local(providerId);
     const userId = await provider.resetPassword(token, password);
     void this.securityEvents.passwordChanged(userId);
+    this.audit.passwordChanged(userId, provider.config.id, meta);
     this.events.record({
       subject: userId,
       type: 'PASSWORD_RESET',

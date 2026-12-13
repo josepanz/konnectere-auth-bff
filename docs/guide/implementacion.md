@@ -96,11 +96,12 @@ El `docker-compose.yml` construye el target `migrate`, corre la migración y lue
 ```bash
 pnpm lint
 pnpm typecheck
-pnpm test              # unit + integration + e2e + cobertura
+pnpm test              # unit + e2e + cobertura
+pnpm test:integration  # Postgres real (TEST_DATABASE_URL); en CI corre el workflow Integration
 pnpm exec vitest run --project e2e test/e2e/internal.e2e.test.ts   # un archivo e2e
 ```
 
-`pretest` ejecuta `prisma generate`. Los tests e2e usan fakes en memoria (`test/support/fakes.ts`); los de integración necesitan Postgres.
+`pretest` ejecuta `prisma generate`. Los tests e2e usan fakes en memoria (`test/support/fakes.ts`). `pnpm test` corre solo `unit` y `e2e`; los de integración (`pnpm test:integration`, incluida la auditoría de datos) necesitan Postgres con las migraciones aplicadas y `TEST_DATABASE_URL`, y corren en el workflow `.github/workflows/integration.yml` con un service container de Postgres 18 (sin skips: sin `TEST_DATABASE_URL` y con `CI=true` el test de auditoría falla en vez de saltearse).
 
 ---
 
@@ -314,3 +315,52 @@ pnpm lint && pnpm typecheck
 ```
 
 Antes del PR: actualizar `docs/guide/endpoints.md` (agregar el endpoint al índice y a la sección M2M, con conteo actualizado) y, si cambia el contrato, `CHANGELOG` vía Conventional Commits (`feat:`).
+
+---
+
+## 7. Auditoría: activar, probar y operar
+
+Referencia de variables, códigos de evento y tablas: [configuracion.md sección 10](./configuracion.md#10-auditoría-eventos-datos-y-logs). Aquí, el paso a paso.
+
+### 7.1 Cómo está cableado
+
+```mermaid
+flowchart LR
+  REQ[Request mutante] --> INT[DataAuditInterceptor: actor, motivo, traza, IP, UA]
+  INT --> SVC[Servicios y repositorios]
+  SVC --> PRISMA["auditPrisma(PrismaClient): set_config knx.* en la transacción"]
+  PRISMA --> TRG[Trigger fn_knx_data_audit]
+  TRG --> LOG[(data_audit_log)]
+  SVC --> SA[SecurityAudit]
+  SA --> OBX[(audit_event_outbox)]
+  LOG --> RLY[DataAuditRelay]
+  OBX --> DSP[AuditEventDispatcher]
+  RLY --> ADM[admin-bff /internal/data-changes]
+  DSP --> ADM2[admin-bff /internal/audit-events]
+```
+
+- `createPrismaClient` (`src/repository/prisma-auth.repository.ts`) devuelve el cliente ya extendido con `auditPrisma`: lo usan el repositorio de auth y el de admin, así que **todas** las escrituras de modelo y `$transaction` (interactivo y por lote) toman el contexto de la request.
+- `auditWiring` (`src/audit/audit-wiring.ts`) crea **un solo cliente** y monta `DataAuditModule.forRoot`, `SecurityAudit` y `AuditAnchorJob`. Con `DATA_AUDIT_ENABLED=false` no hay interceptor, endpoints ni relay; con `AUDIT_EVENTS_ENABLED=false` el sink es nulo y `SecurityAudit.emit` no hace nada.
+- Los jobs o scripts que escriban fuera de una request deben usar `withAuditContext(prisma, { actor: 'job:<nombre>', source: 'job' }, (tx) => ...)`; el seed y los scripts sin contexto quedan como `system:<application_name>`.
+- **Las operaciones de modelo de Prisma son perezosas** (se ejecutan al hacer `await`, no al invocarlas). Dentro de un handler o servicio de Nest el `await` ocurre bajo el interceptor y el contexto se aplica; si se arma una `PrismaPromise` bajo `runWithAuditContext` y se la devuelve sin esperar, se ejecuta fuera del contexto y el trigger registra `system:<app>`. En código propio: `runWithAuditContext(ctx, async () => await prisma.x.update(...))`. El test de integración lo cubre.
+- El motivo del cambio llega por el header `X-Change-Reason` o el campo `reason` del cuerpo (en la API interna lo envía admin-bff).
+
+### 7.2 Activar en un ambiente
+
+1. Aplicar la migración `*_data_audit` (`pnpm db:migrate`; en Kubernetes la corre el Job de migración). Es aditiva: la versión anterior de la app sigue funcionando contra el esquema nuevo.
+2. Definir `DATA_AUDIT_ENABLED=true` y `AUDIT_SOURCE_ID=auth-bff` (ya están en el ConfigMap base).
+3. Para centralizar en admin-bff: crear una clave, guardar su hash en `SERVICE_API_KEYS` de admin-bff con id `auth-bff` y la clave en claro en el Secret de auth-bff (`DATA_AUDIT_RELAY_API_KEY`, `AUDIT_EVENTS_API_KEY`); definir `DATA_AUDIT_RELAY_ENABLED`, `DATA_AUDIT_RELAY_URL`, `AUDIT_EVENTS_ENABLED` y `AUDIT_EVENTS_INGEST_URL` (`http://konnectere-admin-bff/api/admin/v1/internal/{data-changes,audit-events}`). Sin clave admin-bff responde 401 y el relay y el outbox reintentan con backoff (los eventos pasan a `dead` tras `AUDIT_EVENTS_MAX_ATTEMPTS`).
+4. La NetworkPolicy ya permite el egress a admin-bff (puerto 3000).
+5. Comprobar: con una clave de `SERVICE_API_KEYS`, `curl -H "X-Api-Key: $KEY" "$BASE/api/auth/v1/internal/data-audit?table=user&limit=5"` lista cambios y `curl -X POST -H "X-Api-Key: $KEY" -H 'content-type: application/json' -d '{}' "$BASE/api/auth/v1/internal/data-audit/verify"` devuelve `{"ok": true, ...}`.
+
+### 7.3 Auditar una tabla nueva del esquema
+
+1. `pnpm exec knx-audit fields` imprime los campos de control; copiarlos al `model` (en este repo las tablas ya tenían `createdAt`).
+2. Generar la migración solo con la tabla nueva: `pnpm exec knx-audit migration --tables <tabla> [--pk t=c1+c2] [--volatile t=col] [--redact t.col]`. En Windows el binario `knx-audit` no imprime ni escribe nada (compara mal la URL del módulo); el mismo resultado sale con `node -e "import('./node_modules/@konnectere/bff-kit/dist/cli.js').then(m => process.stdout.write(m.runCli(['migration','--tables','<tabla>'])))"`.
+3. `pnpm exec prisma format`, `pnpm typecheck` y `pnpm db:migrate`.
+4. Agregar el caso a `test/integration/data-audit.int.test.ts`.
+
+### 7.4 Pruebas
+
+- Unitarias y e2e (sin base): `SecurityAudit`, `AuditAnchorJob`, mapeo de eventos y endpoints internos con un sink en memoria (`test/e2e/audit.e2e.test.ts`).
+- Integración con **Prisma 7 y Postgres reales** (`test/integration/data-audit.int.test.ts`, workflow `Integration`): create/update/delete y `$transaction` (interactivo, por lote y con rollback) dejan `actor`, `reason`, `trace_id`, IP y user-agent en `data_audit_log`; redacción de `password_hash`; columnas volátiles y no-op sin versión; borrado en cascada; `verify`, `anchor` y el outbox con su despachador.

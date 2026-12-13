@@ -30,3 +30,14 @@ data:
   CONTENT_TIMEOUT_MS: '5000'
   # Opcional (activar junto con ADMIN_API_KEY del Secret): settings `security.*` de admin-bff.
   # ADMIN_INTERNAL_URL: http://konnectere-admin-bff/api/admin/v1/internal
+  # Auditoría (opcional, ver docs/guide/configuracion.md). Con la migración aplicada, DATA_AUDIT_ENABLED=true monta
+  # /internal/data-audit/* (M2M con la clave de admin-bff en SERVICE_API_KEYS). En production arranca apagada si no se define.
+  DATA_AUDIT_ENABLED: 'true'
+  AUDIT_SOURCE_ID: auth-bff
+  # Anclaje periódico de la cadena (ms; 0 lo apaga).
+  DATA_AUDIT_ANCHOR_INTERVAL_MS: '3600000'
+  # Relay de cambios y eventos hacia admin-bff (cada uno exige su clave en el Secret: DATA_AUDIT_RELAY_API_KEY, AUDIT_EVENTS_API_KEY).
+  DATA_AUDIT_RELAY_ENABLED: 'true'
+  DATA_AUDIT_RELAY_URL: http://konnectere-admin-bff/api/admin/v1/internal/data-changes
+  AUDIT_EVENTS_ENABLED: 'true'
+  AUDIT_EVENTS_INGEST_URL: http://konnectere-admin-bff/api/admin/v1/internal/audit-events

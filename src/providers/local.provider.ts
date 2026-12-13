@@ -51,7 +51,11 @@ export class LogNotifier extends Notifier {
 
 /** 401 genérico; `userId` (si el usuario existe) sólo se usa para auditar, nunca se expone. */
 export class InvalidCredentialsError extends UnauthorizedException {
-  constructor(readonly userId?: string) {
+  /** `just-locked`: este intento agotó los reintentos; `while-locked`: el intento llegó con la cuenta ya bloqueada. */
+  constructor(
+    readonly userId?: string,
+    readonly lock?: 'just-locked' | 'while-locked',
+  ) {
     super('Credenciales inválidas');
   }
 }
@@ -154,16 +158,16 @@ export class LocalProvider implements AuthProvider<LocalProviderConfig> {
     }
     if (user.lockedUntil && user.lockedUntil > now) {
       await this.passwords.verifyDummy(password);
-      throw new InvalidCredentialsError(user.id);
+      throw new InvalidCredentialsError(user.id, 'while-locked');
     }
     const ok = await this.passwords.verify(user.passwordHash, password);
     if (!ok) {
-      await this.repo.recordFailedLogin(
+      const state = await this.repo.recordFailedLogin(
         user.id,
         this.config.maxFailedAttempts,
         new Date(now.getTime() + this.config.lockoutMinutes * 60_000),
       );
-      throw new InvalidCredentialsError(user.id);
+      throw new InvalidCredentialsError(user.id, state.lockedUntil ? 'just-locked' : undefined);
     }
     if (user.status !== 'ACTIVE') throw new ForbiddenException('Usuario deshabilitado');
     if (user.failedAttempts > 0 || user.lockedUntil) await this.repo.resetFailedLogin(user.id);
@@ -171,9 +175,9 @@ export class LocalProvider implements AuthProvider<LocalProviderConfig> {
   }
 
   /** Genera un token de un solo uso y lo entrega por el `Notifier`. No revela si el usuario existe. */
-  async requestPasswordReset(identifier: string, now: Date = new Date()): Promise<void> {
+  async requestPasswordReset(identifier: string, now: Date = new Date()): Promise<string | null> {
     const user = await this.repo.findUserByIdentifier(identifier);
-    if (!user?.email || user.status !== 'ACTIVE' || !user.passwordHash) return;
+    if (!user?.email || user.status !== 'ACTIVE' || !user.passwordHash) return null;
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(now.getTime() + this.config.resetTokenTtlMinutes * 60_000);
     await this.repo.createResetToken(user.id, hashResetToken(token), expiresAt);
@@ -183,6 +187,7 @@ export class LocalProvider implements AuthProvider<LocalProviderConfig> {
       expiresAt,
       userId: user.id,
     });
+    return user.id;
   }
 
   /** Aplica la nueva contraseña con un token válido; devuelve el userId. */
