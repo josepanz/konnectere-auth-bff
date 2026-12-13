@@ -62,6 +62,8 @@ const envSchema = z.object({
   CONTENT_RESET_TEMPLATE: z.string().min(1).default('password-reset'),
   CONTENT_LOCALE: z.string().min(2).default('es'),
   CONTENT_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
+  // Eventos de seguridad hacia content (dispositivo nuevo, contraseña cambiada) y atributos de jerarquía; sólo con NOTIFIER=content.
+  CONTENT_SECURITY_EVENTS: bool(true),
 
   // Settings de seguridad desde admin-bff (GET /internal/settings, M2M). Ambas o ninguna.
   ADMIN_INTERNAL_URL: z.url().optional(),
@@ -106,6 +108,8 @@ export interface AppConfig {
   /** API keys M2M (`id -> sha256 hex`) de la API interna `/internal/*`. */
   serviceKeys: ReadonlyMap<string, string>;
   notifier: NotifierConfig;
+  /** Dispara eventos de seguridad y sincroniza atributos hacia content (requiere `notifier.kind === 'content'`). */
+  contentSecurityEvents: boolean;
   /** Origen de `security.*` (admin-bff); sin él rigen las variables de entorno. */
   adminSettings?: { baseUrl: string; apiKey: string; cacheSeconds: number; timeoutMs: number };
   /** Segundos tras los que /session vuelve a leer los permisos de la fuente `database` (0 = nunca). */
@@ -289,6 +293,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       isProduction,
     }),
     notifier: buildNotifier(e, isProduction),
+    contentSecurityEvents: e.CONTENT_SECURITY_EVENTS,
     ...optional('adminSettings', buildAdminSettings(e)),
   };
 }

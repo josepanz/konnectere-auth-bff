@@ -57,6 +57,8 @@ async function boot(
       email_verified: true,
       name: 'Ana',
       preferred_username: 'ana',
+      tenant_id: 't1',
+      org: { group: 'g1', unit: 'u9' },
     },
   }));
   const fetchMock = vi.fn(
@@ -161,7 +163,7 @@ describe.each(['redis', 'jwt'] as const)('auth-bff e2e (estrategia %s)', (strate
     const { jar, res } = await loginOidc();
     expect(res.status).toBe(302);
     expect(res.headers.location).toBe('http://localhost:5173/crm');
-    expect(Object.keys(jar).sort()).toEqual(['knx_csrf', 'knx_sid']);
+    expect(Object.keys(jar).sort()).toEqual(['knx_csrf', 'knx_did', 'knx_sid']);
     const setCookies = (res.headers['set-cookie'] as unknown as string[]).join('\n');
     expect(setCookies).toMatch(
       /knx_sid=[^;]+; Max-Age=\d+; Path=\/; Expires=[^;]+; HttpOnly; SameSite=Lax/,
@@ -521,6 +523,141 @@ describe('auth-bff e2e: rate limit, cabeceras y X-Request-Id', () => {
       .set('Cookie', cookie(jar));
     expect(res.status).toBe(401);
     expect(h.redis.sessionKeys()).toHaveLength(0);
+    await h.app.close();
+  });
+});
+
+describe('eventos de seguridad hacia content (best-effort)', () => {
+  const CONTENT = 'http://content.test/api/content/v1/internal';
+  const content = {
+    NOTIFIER: 'content',
+    CONTENT_INTERNAL_URL: CONTENT,
+    CONTENT_API_KEY: 'k-content',
+    AUTH_KEYCLOAK_TENANT_CLAIM_PATH: 'tenant_id',
+    AUTH_KEYCLOAK_GROUP_CLAIM_PATH: 'org.group',
+    AUTH_KEYCLOAK_UNIT_CLAIM_PATH: 'org.unit',
+  };
+  const callsTo = (h: Harness, path: string) =>
+    h.fetchMock.mock.calls.filter(([url]) => String(url) === `${CONTENT}${path}`) as unknown as [
+      string,
+      RequestInit,
+    ][];
+  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36';
+
+  async function oidcLogin(h: Harness, jar: Jar = {}, ua = UA) {
+    const http = request(h.app.getHttpServer());
+    const start = await http.get(`${B}/login/keycloak`).set('Cookie', cookie(jar));
+    const loginJar: Jar = { ...jar };
+    collect(start, loginJar);
+    const state = new URL(start.headers.location as string).searchParams.get('state') as string;
+    const res = await http
+      .get(`${B}/callback/keycloak`)
+      .query({ code: 'abc', state })
+      .set('User-Agent', ua)
+      .set('X-Forwarded-For', '203.0.113.77')
+      .set('Cookie', cookie(loginJar));
+    collect(res, loginJar);
+    return { res, jar: loginJar };
+  }
+
+  it('login: device-seen con huella derivada (sin UA crudo), cookie de dispositivo e IP enmascarada, y atributos', async () => {
+    const h = await boot(content);
+    h.fetchMock.mockImplementation(async () => new Response('{}', { status: 200 }));
+    const { res, jar } = await oidcLogin(h);
+    expect(res.status).toBe(302);
+    expect(jar.knx_did).toMatch(/^[0-9a-f-]{36}$/);
+    expect(res.headers['set-cookie']).toEqual(
+      expect.arrayContaining([expect.stringMatching(/knx_did=.*HttpOnly/)]),
+    );
+    await vi.waitFor(() => expect(callsTo(h, '/security/device-seen')).toHaveLength(1));
+    const [, init] = callsTo(h, '/security/device-seen')[0]!;
+    const body = JSON.parse(init.body as string);
+    expect(body).toMatchObject({
+      label: 'Chrome en Windows',
+      contact: { email: 'ana@example.test' },
+    });
+    expect(body.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(body)).not.toContain('Mozilla');
+    expect(body.ip).toMatch(/\.0$/);
+    expect((init.headers as Record<string, string>)['x-api-key']).toBe('k-content');
+    await vi.waitFor(() => expect(callsTo(h, '/users/attributes')).toHaveLength(1));
+    const [, attrInit] = callsTo(h, '/users/attributes')[0]!;
+    expect(attrInit.method).toBe('PUT');
+    expect(JSON.parse(attrInit.body as string).users[0]).toMatchObject({
+      tenantId: 't1',
+      groupId: 'g1',
+      unitId: 'u9',
+    });
+
+    // Mismo dispositivo (cookie) y mismo navegador: misma huella aunque cambie la versión.
+    const again = await oidcLogin(h, { knx_did: jar.knx_did as string }, UA.replace('120', '121'));
+    expect(again.jar.knx_did).toBe(jar.knx_did);
+    await vi.waitFor(() => expect(callsTo(h, '/security/device-seen')).toHaveLength(2));
+    const second = JSON.parse(callsTo(h, '/security/device-seen')[1]![1].body as string);
+    expect(second.fingerprint).toBe(body.fingerprint);
+    await h.app.close();
+  });
+
+  it('un fallo o demora de content no bloquea ni rompe el login', async () => {
+    const h = await boot(content);
+    h.fetchMock.mockImplementation(() => new Promise(() => undefined));
+    const started = Date.now();
+    const { res } = await oidcLogin(h);
+    expect(res.status).toBe(302);
+    expect(Date.now() - started).toBeLessThan(3000);
+    h.fetchMock.mockRejectedValue(new Error('content caído'));
+    expect((await oidcLogin(h)).res.status).toBe(302);
+    await h.app.close();
+  });
+
+  it('sin NOTIFIER=content o con CONTENT_SECURITY_EVENTS=false no llama a content', async () => {
+    for (const env of [{}, { ...content, CONTENT_SECURITY_EVENTS: 'false' }]) {
+      const h = await boot(env);
+      await oidcLogin(h);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(
+        h.fetchMock.mock.calls.filter(([u]) => String(u).includes('content.test')),
+      ).toHaveLength(0);
+      await h.app.close();
+    }
+  });
+
+  it('sin rutas de jerarquía no se informan atributos', async () => {
+    const h = await boot({
+      NOTIFIER: 'content',
+      CONTENT_INTERNAL_URL: CONTENT,
+      CONTENT_API_KEY: 'k',
+    });
+    h.fetchMock.mockImplementation(async () => new Response('{}'));
+    await oidcLogin(h);
+    await vi.waitFor(() => expect(callsTo(h, '/security/device-seen')).toHaveLength(1));
+    expect(callsTo(h, '/users/attributes')).toHaveLength(0);
+    await h.app.close();
+  });
+
+  it('cambio de contraseña: dispara security.password-changed con clave idempotente', async () => {
+    const h = await boot(content);
+    h.fetchMock.mockImplementation(async () => new Response('{}', { status: 200 }));
+    const http = request(h.app.getHttpServer());
+    const user = await h.repo.createUser({ email: 'ana@example.test', username: 'ana' });
+    const { PasswordService } = await import('../../src/providers/local.provider.js');
+    await h.repo.setPassword(user.id, await h.app.get(PasswordService).hash(GOOD));
+    await http.post(`${B}/password/forgot`).send({ identifier: 'ana@example.test' }).expect(202);
+    const token = decodeURIComponent(h.resets[0]!.split('token=')[1]!);
+    await http
+      .post(`${B}/password/reset`)
+      .send({ token, password: 'Nueva-Clave-9876!' })
+      .expect(204);
+    await vi.waitFor(() => expect(callsTo(h, '/notify-user/event')).toHaveLength(1));
+    const [, init] = callsTo(h, '/notify-user/event')[0]!;
+    expect(JSON.parse(init.body as string)).toMatchObject({
+      eventKey: 'security.password-changed',
+      userId: user.id,
+      contact: { email: 'ana@example.test' },
+    });
+    expect((init.headers as Record<string, string>)['idempotency-key']).toMatch(
+      /^pwchanged-[0-9a-f]{40}$/,
+    );
     await h.app.close();
   });
 });
