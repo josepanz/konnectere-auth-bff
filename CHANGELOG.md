@@ -1,3 +1,9 @@
+## [1.4.4-beta.2](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.4-beta.1...v1.4.4-beta.2) (2026-12-13)
+
+### Bug Fixes
+
+* **k8s:** configuracion de produccion explicita (notifier, purgas y claves M2M) ([ac3ac63](https://github.com/josepanz/konnectere-auth-bff/commit/ac3ac63f5d5b09f3e36e012cd9e0665f1c47523a))
+
 ## [1.4.4-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.3...v1.4.4-beta.1) (2026-12-13)
 
 ### Bug Fixes
