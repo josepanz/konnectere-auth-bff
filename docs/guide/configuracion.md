@@ -206,19 +206,19 @@ AUTH_LOCAL_RESET_TOKEN_TTL_MINUTES=30
 | `SEED_ADMIN_EMAIL`    | sí (para el seed) | Email del usuario administrador de desarrollo.                   |
 | `SEED_ADMIN_PASSWORD` | sí (para el seed) | Contraseña inicial. Usar una de desarrollo; nunca en producción. |
 
-El seed crea los roles de ejemplo `platform-admin`, `content-manager` (permisos `content:*` incluidos `broadcasts`, `announcements` y `events` `.read|.write`), `crm-manager` y `crm-viewer`. El seed (`src/cli/seed.ts`) **se niega** con `NODE_ENV=production`. Requiere `DATABASE_URL`.
+El seed crea los roles de ejemplo `platform-admin` (con `platform:admin` y, explícitos, `admin:audit.verify` y `admin:data-audit.read`), `admin-auditor` (`admin:audit.read`, `admin:audit.verify` y `admin:data-audit.read`: consulta y verifica la auditoría sin ser administrador total), `content-manager` (permisos `content:*` incluidos `broadcasts`, `announcements` y `events` `.read|.write`), `crm-manager` y `crm-viewer`. El seed (`src/cli/seed.ts`) **se niega** con `NODE_ENV=production`. Requiere `DATABASE_URL`.
 
 ## 8. Adaptadores y puntos de extensión
 
-| Punto                                    | Cómo se elige                                                                                                                                                                                                                                                            | Estado en este repo                         |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
-| **IdP**                                  | Cada `AUTH_<ID>_TYPE=oidc` con su `ISSUER`. No hay "adaptador por proveedor": Keycloak, Auth0, Google y Entra ID son **instancias del mismo OIDC genérico** con distintos claims y rutas.                                                                                | Implementado (OIDC genérico con discovery). |
-| **Proveedor local**                      | `AUTH_<ID>_TYPE=local`.                                                                                                                                                                                                                                                  | Implementado (Postgres + argon2id).         |
-| **Fuente de permisos**                   | `AUTH_<ID>_PERMISSIONS_SOURCE`: `claims`, `database`, `endpoint`.                                                                                                                                                                                                        | Implementado.                               |
-| **Notifier** (envío de reset/invitación) | `NOTIFIER=content` (servicio content por M2M) o `log`. `Notifier` es una clase abstracta en `src/providers/local.provider.ts`; implementaciones: `ContentNotifier` y `LogNotifier` (sólo registra; no envía). En producción `log` exige `ALLOW_LOG_NOTIFIER=true`.       | Implementado.                               |
-| **Motor de sesión**                      | `SESSION_STRATEGY=redis` \| `jwt`.                                                                                                                                                                                                                                       | Implementado (bff-kit).                     |
-| **Auditoría**                            | Cada evento de login se escribe en la tabla `login_event` (append-only por trigger). Consultable en `/me/login-events` y en `/internal/login-events`. No hay adaptador HTTP de auditoría en este BFF; la auditoría central la hace `konnectere-admin-bff` (ver su guía). | Local a la base de auth.                    |
-| **FCM**                                  | No aplica a este BFF.                                                                                                                                                                                                                                                    | —                                           |
+| Punto                                    | Cómo se elige                                                                                                                                                                                                                                                                                                                       | Estado en este repo                         |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| **IdP**                                  | Cada `AUTH_<ID>_TYPE=oidc` con su `ISSUER`. No hay "adaptador por proveedor": Keycloak, Auth0, Google y Entra ID son **instancias del mismo OIDC genérico** con distintos claims y rutas.                                                                                                                                           | Implementado (OIDC genérico con discovery). |
+| **Proveedor local**                      | `AUTH_<ID>_TYPE=local`.                                                                                                                                                                                                                                                                                                             | Implementado (Postgres + argon2id).         |
+| **Fuente de permisos**                   | `AUTH_<ID>_PERMISSIONS_SOURCE`: `claims`, `database`, `endpoint`.                                                                                                                                                                                                                                                                   | Implementado.                               |
+| **Notifier** (envío de reset/invitación) | `NOTIFIER=content` (servicio content por M2M) o `log`. `Notifier` es una clase abstracta en `src/providers/local.provider.ts`; implementaciones: `ContentNotifier` y `LogNotifier` (sólo registra; no envía). En producción `log` exige `ALLOW_LOG_NOTIFIER=true`.                                                                  | Implementado.                               |
+| **Motor de sesión**                      | `SESSION_STRATEGY=redis` \| `jwt`.                                                                                                                                                                                                                                                                                                  | Implementado (bff-kit).                     |
+| **Auditoría**                            | Tres capas (ver sección 10): `login_event` (append-only, consultable en `/me/login-events` y `/internal/login-events`), **auditoría de datos** por trigger en las tablas de identidad (`data_audit_log`, `/internal/data-audit/*`) y **eventos de seguridad** por outbox hacia `konnectere-admin-bff`. Todo opcional por variables. | Implementado (bff-kit 1.11).                |
+| **FCM**                                  | No aplica a este BFF.                                                                                                                                                                                                                                                                                                               | —                                           |
 
 ## 9. Build args de la imagen
 
@@ -230,3 +230,87 @@ El seed crea los roles de ejemplo `platform-admin`, `content-manager` (permisos 
 | `WITH_FCM`     | `false`   | Sin dependencias opcionales en este BFF: no tiene efecto.  |
 
 Token para dependencias privadas (`@josepanz/*` en GitHub Packages): `NPM_TOKEN` como secret de build (ver `implementacion.md`). No va en la imagen.
+
+## 10. Auditoría (eventos, datos y logs)
+
+Auth-bff participa en las tres capas del ecosistema de auditoría (guía maestra: `konnectere-platform/docs/guia/guia-implementacion.md#auditoría-eventos-datos-y-logs`) y **todo es opcional**: sin variables no depende de ningún otro servicio ni deja de arrancar. La correlación entre capas es el `traceId` (el `X-Request-Id`).
+
+| Capa       | Qué guarda aquí                                                                                 | Dónde                                                                         |
+| ---------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| A. Eventos | Catálogo de seguridad (tabla de abajo), con IP enmascarada y user-agent resumido                | Outbox `audit_event_outbox` en la base de auth, entregado a admin-bff         |
+| B. Datos   | Antes/después de `user`, `user_identity`, `role`, `permission`, `role_permission` y `user_role` | `data_audit_log` (append-only) en la base de auth; relay opcional a admin-bff |
+| C. Logs    | Los de pino, con el mismo `requestId`                                                           | stdout; `LOGS_URL_TEMPLATE` se define en admin-web                            |
+
+### 10.1 Variables
+
+| Variable                                                       | Default                                           | Descripción                                                                                                                                                                                  |
+| -------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATA_AUDIT_ENABLED`                                           | `true` fuera de producción, `false` en producción | Registra el interceptor de contexto y monta `/internal/data-audit/*`. **En producción hay que habilitarla** (y haber aplicado la migración `data_audit`).                                    |
+| `AUDIT_SOURCE_ID`                                              | `SERVICE_NAME` o `bff`                            | Id de esta fuente en admin-bff (`auth-bff` en el ConfigMap).                                                                                                                                 |
+| `DATA_AUDIT_ANCHOR_INTERVAL_MS`                                | `3600000`                                         | Cada cuánto se crea el ancla global de la cadena (`DataAuditService.anchor()`); `0` lo desactiva; solo corre con `DATA_AUDIT_ENABLED=true`. Es seguro con varias réplicas (lock consultivo). |
+| `DATA_AUDIT_RELAY_ENABLED`                                     | `false`                                           | Activa el relay de cambios de datos hacia admin-bff; exige `DATA_AUDIT_RELAY_URL`.                                                                                                           |
+| `DATA_AUDIT_RELAY_URL`                                         | vacío                                             | `http://<admin-bff>/api/admin/v1/internal/data-changes`                                                                                                                                      |
+| `DATA_AUDIT_RELAY_API_KEY`                                     | vacío                                             | Clave M2M en claro (`X-Api-Key`); su hash va en `SERVICE_API_KEYS` de admin-bff con id `auth-bff`. **Secret.**                                                                               |
+| `DATA_AUDIT_RELAY_INTERVAL_MS` / `_BATCH_SIZE` / `_TIMEOUT_MS` | `5000` / `200` / `5000`                           | Cadencia, lote y timeout del relay.                                                                                                                                                          |
+| `AUDIT_EVENTS_ENABLED`                                         | `false`                                           | Activa el outbox de eventos de seguridad; exige `AUDIT_EVENTS_INGEST_URL`. Sin esto `SecurityAudit` no emite nada.                                                                           |
+| `AUDIT_EVENTS_INGEST_URL`                                      | vacío                                             | `http://<admin-bff>/api/admin/v1/internal/audit-events`                                                                                                                                      |
+| `AUDIT_EVENTS_API_KEY`                                         | vacío                                             | Clave M2M en claro. **Secret.** Puede ser la misma que la del relay.                                                                                                                         |
+| `AUDIT_EVENTS_INTERVAL_MS` / `_MAX_ATTEMPTS` / `_TIMEOUT_MS`   | `5000` / `10` / `3000`                            | Cadencia del despachador, intentos antes de marcar `dead` y timeout.                                                                                                                         |
+
+Un booleano inválido hace fallar el arranque con un mensaje claro; una configuración incompleta (p. ej. relay habilitado sin URL) deja un aviso en el log y desactiva esa pieza.
+
+Los endpoints `/internal/data-audit/*` son M2M: usan `SERVICE_API_KEYS` (la clave de `admin-bff` de la sección 5), no sesión.
+
+### 10.2 Eventos de seguridad emitidos
+
+Se emiten por `SecurityAudit` (`src/audit/security-audit.service.ts`) al outbox; son best-effort (un fallo se loguea y nunca cambia la respuesta). Ningún evento lleva contraseñas, tokens ni correos: solo ids internos, proveedor y motivos.
+
+| Código                                          | Resultado | Cuándo                                                                                                                                                                                                                                      |
+| ----------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LOGIN_SUCCEEDED`                               | `success` | Login local u OIDC correcto                                                                                                                                                                                                                 |
+| `LOGIN_FAILED`                                  | `failure` | Credenciales inválidas, estado OIDC inválido, usuario deshabilitado o permisos no resueltos                                                                                                                                                 |
+| `LOGIN_LOCKED`                                  | `denied`  | `detail.phase=just-locked` (este intento agotó los reintentos) o `while-locked` (intento con la cuenta bloqueada)                                                                                                                           |
+| `LOGOUT`                                        | `success` | `POST /logout`                                                                                                                                                                                                                              |
+| `SESSION_EXPIRED`                               | `failure` | Falla del refresh de tokens OIDC (la sesión se destruye)                                                                                                                                                                                    |
+| `SESSION_REVOKED`                               | `success` | API interna: revocar sesiones, deshabilitar usuario o reset forzado con revocación (`detail.reason`, `detail.count`)                                                                                                                        |
+| `PASSWORD_RESET_REQUESTED`                      | `success` | `POST /password/forgot` de un usuario que existe (la respuesta HTTP sigue sin revelarlo) o reset forzado por admin                                                                                                                          |
+| `PASSWORD_RESET_COMPLETED` / `PASSWORD_CHANGED` | `success` | `POST /password/reset` aplicado                                                                                                                                                                                                             |
+| `IDENTITY_LINKED`                               | `success` | Vínculo por email verificado de una identidad OIDC a un usuario existente                                                                                                                                                                   |
+| `IDENTITY_UNLINKED`                             | `success` | `DELETE /internal/users/:id/identities/:identityId`                                                                                                                                                                                         |
+| `ROLE_ASSIGNED` / `ROLE_REVOKED`                | `success` | `PUT` / `DELETE /internal/users/:id/roles/:roleId` (`detail.role` = nombre del rol)                                                                                                                                                         |
+| `NEW_DEVICE`                                    | `success` | Login cuya cookie `knx_did` no existía (primer login visto desde ese navegador)                                                                                                                                                             |
+| `PERMISSION_DENIED`                             | `denied`  | Lo emite `PermissionsGuard` de bff-kit en los BFF que lo usan (crm-bff, content, admin-bff). Auth-bff no declara `@RequirePermissions` (su API interna es M2M), por lo que hoy no lo emite; si algún día lo usa, el sink ya está conectado. |
+
+Límites conocidos: la expiración **por inactividad o absoluta** de la sesión la resuelve el almacén de sesión de bff-kit sin pasar por auth-bff, así que no genera `SESSION_EXPIRED`; `NEW_DEVICE` es una aproximación local (la decisión autoritativa de "dispositivo nuevo" para notificar al usuario sigue siendo de content, sección 2.7 de implementacion.md).
+
+El actor es `user:<id>`; en la API interna es `service:<id>` (p. ej. `service:admin-bff`); sin usuario conocido es `system:anonymous`.
+
+### 10.3 Tablas con auditoría de datos
+
+`user`, `user_identity`, `role`, `permission`, `role_permission` (clave `role_id+permission_id`) y `user_role` (clave `user_id+role_id`). **No** se auditan `password_reset_token` (secretos efímeros) ni `login_event` (ya es append-only) ni las sesiones (viven en Redis o en la cookie).
+
+- **Redacción:** `user.password_hash` nunca llega al log (convención `*_hash` más fila explícita en `data_audit_redaction`); figura en `changed_columns` sin valor.
+- **Volátiles:** `user.failed_attempts`, `user.locked_until` y `user.updated_at` no generan versión por sí solos cuando el cambio lo hace el sistema (sin actor); con actor (p. ej. `unlock` desde admin-bff) sí quedan registrados. El bloqueo por intentos queda cubierto por `LOGIN_LOCKED`.
+- Cada tabla gana `created_by`, `last_changed_at`, `last_changed_by`, `changed_reason`, `aud_version`, `checksum` y `change_signature` (`created_at` ya existía). La migración es aditiva y compatible con la versión anterior de la app (ADR 0013).
+
+## 11. guardian como proveedor de identidad (opcional)
+
+[guardian](https://github.com/josepanz/guardian) se registra como un proveedor OIDC más: **es solo configuración, sin código**. Los nombres salen de `src/config/providers-config.ts` (prefijo `AUTH_<ID>_`, con el id en mayúsculas).
+
+```bash
+AUTH_PROVIDERS=guardian,local
+AUTH_GUARDIAN_TYPE=oidc
+AUTH_GUARDIAN_DISPLAY_NAME=guardian
+AUTH_GUARDIAN_ISSUER=https://auth.example.com          # https obligatorio en producción
+AUTH_GUARDIAN_CLIENT_ID=cl_EXAMPLE
+AUTH_GUARDIAN_CLIENT_SECRET=<SECRETO>                  # Secret, nunca en el ConfigMap
+AUTH_GUARDIAN_SCOPES="openid profile email"            # es el default
+AUTH_GUARDIAN_PERMISSIONS_SOURCE=claims                # default para oidc; claims,database para combinar con la base
+AUTH_GUARDIAN_PERMISSIONS_CLAIM_PATH=permissions       # obligatorio con la fuente claims
+AUTH_GUARDIAN_ROLES_CLAIM_PATH=roles                   # opcional, roles informativos
+# AUTH_GUARDIAN_REDIRECT_URI: por defecto <PUBLIC_API_URL>/api/auth/v1/callback/guardian
+```
+
+Pasos: (1) en guardian registrar un cliente OAuth con `authorization_code` y como `redirectUris` exactas la URL de callback de auth-bff; (2) copiar su `clientId` y secreto a las variables (el secreto al Secret `konnectere-auth-bff-secrets` como `AUTH_GUARDIAN_CLIENT_SECRET`); (3) crear en guardian roles cuyos permisos usen el formato de Konnectere (`<modulo>:<recurso>.<accion>`, p. ej. `crm:contacts.read`) para que el claim llegue con los nombres que esperan los BFF; (4) reiniciar y comprobar que `GET /providers` lista `guardian`. Confirmá en tu despliegue que el id token o el access token incluye el claim de permisos; si no, usá `AUTH_GUARDIAN_PERMISSIONS_SOURCE=database` o `endpoint` (sección 6.4).
+
+Alcance: el login con guardian es configuración; **administrar usuarios y roles de guardian desde admin-web no está incluido** (se administran en la consola de guardian). Si además se activa guardian como fuente de auditoría de admin-bff, se suma por la guía de admin-bff; **la auditoría es independiente de qué IdP se use para el login**. Documentación de guardian: [`docs/guide`](https://github.com/josepanz/guardian/tree/master/docs/guide) (`04b-api-administracion.md` §13 Auditoría y `06-pantallas.md`).

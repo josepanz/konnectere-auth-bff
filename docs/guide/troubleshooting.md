@@ -92,6 +92,23 @@ Errores reales, con la causa tomada del código. Los mensajes van exactamente co
 | `/health/ready` en `503` con `postgres`                          | Base no accesible o pool agotado.                                             | Revisar `DATABASE_URL`, el Secret y la NetworkPolicy de egreso al 5432.                           |
 | El Dockerfile healthcheck falla                                  | `MODULE_ID` distinto de `auth`.                                               | Mantener `MODULE_ID=auth` o ajustar el healthcheck.                                               |
 
+## G. Auditoría
+
+| Síntoma                                                                    | Causa                                                                                                 | Solución                                                                                       |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `relation "data_audit_log" does not exist` o 500 en `/internal/data-audit` | Falta la migración `*_data_audit`                                                                     | `pnpm db:migrate` (en Kubernetes, revisar el Job de migración)                                 |
+| `/internal/data-audit` responde 404                                        | `DATA_AUDIT_ENABLED=false` (default en producción)                                                    | Habilitarla; el módulo no monta rutas ni interceptor apagado                                   |
+| `/internal/data-audit` responde 401                                        | Falta `X-Api-Key` o no está en `SERVICE_API_KEYS`                                                     | Igual que la sección D                                                                         |
+| Los cambios quedan con actor `system:<app>`                                | La escritura no pasó por `auditPrisma` ni por `withAuditContext` (job, seed, SQL crudo)               | Usar el cliente de `createPrismaClient` y, en jobs, `withAuditContext`                         |
+| Un `UPDATE` de `failed_attempts` o `locked_until` no genera versión        | Son columnas volátiles; sin actor el cambio no versiona                                               | Es intencional; el bloqueo se audita como `LOGIN_LOCKED`. Con actor (admin-bff) sí se registra |
+| No llegan eventos a admin-bff                                              | `AUDIT_EVENTS_ENABLED` apagado, falta la URL o la clave                                               | Revisar los avisos de arranque (`DataAuditModule`); ver filas de `audit_event_outbox`          |
+| Filas de `audit_event_outbox` con `dead = true`                            | Se agotó `AUDIT_EVENTS_MAX_ATTEMPTS` contra admin-bff (401 o red)                                     | Corregir la clave o la URL y poner `dead = false, attempts = 0`                                |
+| El relay no avanza                                                         | Falta `DATA_AUDIT_RELAY_URL`, hay una transacción larga abierta en el clúster o lo tiene otra réplica | Esperar; el relay solo toma transacciones cerradas                                             |
+| `verify` devuelve `LIVE_ROW_MISMATCH` o `ANCHOR_MISMATCH`                  | Se modificó una fila sin pasar por el trigger o se borraron filas del log                             | Investigar el cambio directo; restaurar desde backup                                           |
+| `data_audit_log es append-only`                                            | Intento de `UPDATE`/`DELETE`/`TRUNCATE`                                                               | Es el comportamiento esperado; purgar solo con `fn_knx_data_audit_purge`                       |
+| `prisma migrate` reporta drift en `user`, `role`...                        | Falta copiar los campos de `knx-audit fields` al `model`                                              | Alinear `schema.prisma` con la migración                                                       |
+| Login con guardian falla con `PERMISSIONS_CLAIM_PATH`                      | El token no trae el claim de permisos                                                                 | Ver configuracion.md sección 11 (usar `database` o `endpoint`)                                 |
+
 ## Inconsistencias conocidas
 
 Resueltas: notifier real (`ContentNotifier`) y guarda de arranque en producción, `invitation.sent` real, revocación por índice `knx:usess:<userId>`, recarga periódica de permisos `database`.
