@@ -1,3 +1,15 @@
+## [1.4.3](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.2...v1.4.3) (2026-12-13)
+
+### Bug Fixes
+
+* **k8s:** la NetworkPolicy permite el trafico entre servicios del ecosistema ([62f9d50](https://github.com/josepanz/konnectere-auth-bff/commit/62f9d508f5765c919c7168e333a1ea74134e435a))
+
+## [1.4.3-next.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.2...v1.4.3-next.1) (2026-12-13)
+
+### Bug Fixes
+
+* **k8s:** la NetworkPolicy permite el trafico entre servicios del ecosistema ([62f9d50](https://github.com/josepanz/konnectere-auth-bff/commit/62f9d508f5765c919c7168e333a1ea74134e435a))
+
 ## [1.4.3-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.2...v1.4.3-beta.1) (2026-12-12)
 
 ### Bug Fixes
