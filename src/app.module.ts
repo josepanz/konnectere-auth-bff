@@ -41,6 +41,7 @@ import {
   type FetchLike,
 } from './permissions/permissions.service.js';
 import { SecuritySettings } from './config/security-settings.js';
+import { SecurityEvents } from './security/security-events.service.js';
 import { ContentSecurityClient } from './security/content-security.client.js';
 import { ContentNotifier } from './providers/content.notifier.js';
 import { LogNotifier, Notifier, PasswordService } from './providers/local.provider.js';
@@ -131,6 +132,7 @@ export class AppModule implements NestModule {
           inject: [OidcPortFactory, AuthRepository, PasswordService, Notifier],
           useFactory: providerRegistryFactory(config),
         },
+        SecurityEvents,
         PermissionsService,
         IdentityService,
         LoginEventsService,

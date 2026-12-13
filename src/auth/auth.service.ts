@@ -11,15 +11,10 @@ import { resolveReturnTo } from '../common/return-to.js';
 import { APP_CONFIG, type AppConfig } from '../config/app-config.js';
 import { SessionRevoker } from '../admin/session-revoker.js';
 import { LoginEventsService, type RequestMeta } from '../events/login-events.service.js';
-import { AuthRepository } from '../repository/auth.repository.js';
 import { InvalidCredentialsError } from '../providers/local.provider.js';
 import { ProviderRegistry } from '../providers/provider.registry.js';
 import type { PublicProvider } from '../providers/provider.types.js';
-import { extractFirst } from '../common/claim-path.js';
-import {
-  ContentSecurityClient,
-  type HierarchyAttributes,
-} from '../security/content-security.client.js';
+import { SecurityEvents } from '../security/security-events.service.js';
 import { slidingExpiry, type SessionTtl } from '../session/session-policy.js';
 import { SecuritySettings } from '../config/security-settings.js';
 import { type AuthSession, toPublicSession, type PublicSession } from './auth-session.js';
@@ -71,8 +66,7 @@ export class AuthService {
     private readonly sessionPerms: SessionPermissions,
     private readonly revoker: SessionRevoker,
     private readonly security: SecuritySettings,
-    private readonly contentSecurity: ContentSecurityClient,
-    private readonly repo: AuthRepository,
+    private readonly securityEvents: SecurityEvents,
   ) {}
 
   /** TTL de sesión vigente: la inactividad máxima de admin-bff (si está) acotada por el TTL absoluto. */
@@ -181,20 +175,30 @@ export class AuthService {
     });
     const handle = await this.store.rotate(previousSid, data);
     await this.revoker.track(user.id, handle.sid);
+    this.recordOidcLogin(user.id, { providerId, config: provider.config, result }, meta);
+    return { handle, session: toPublicSession(handle.session), returnTo: state.returnTo };
+  }
+
+  private recordOidcLogin(
+    userId: string,
+    login: {
+      providerId: string;
+      config: { hierarchyClaimPaths?: { tenant?: string; group?: string; unit?: string } };
+      result: { identity: { email?: string | undefined }; claims: unknown };
+    },
+    meta: RequestMeta,
+  ): void {
     this.events.record({
-      subject: user.id,
+      subject: userId,
       type: 'LOGIN',
-      provider: providerId,
+      provider: login.providerId,
       method: 'oidc',
       ...meta,
     });
-    this.afterLogin(
-      user.id,
-      result.identity.email,
-      meta,
-      this.hierarchyOf(provider.config, result.claims),
-    );
-    return { handle, session: toPublicSession(handle.session), returnTo: state.returnTo };
+    this.securityEvents.afterLogin(userId, login.result.identity.email, meta, {
+      config: login.config,
+      claims: login.result.claims,
+    });
   }
 
   private recordFailure(
@@ -252,7 +256,7 @@ export class AuthService {
     const handle = await this.store.rotate(previousSid, data);
     await this.revoker.track(user.id, handle.sid);
     this.events.record({ subject: user.id, type: 'LOGIN', provider: id, method: 'local', ...meta });
-    this.afterLogin(user.id, user.email ?? undefined, meta);
+    this.securityEvents.afterLogin(user.id, user.email ?? undefined, meta);
     return { handle, session: toPublicSession(handle.session), returnTo };
   }
 
@@ -268,7 +272,7 @@ export class AuthService {
   ): Promise<void> {
     const provider = this.registry.local(providerId);
     const userId = await provider.resetPassword(token, password);
-    void this.notifyPasswordChanged(userId, token);
+    void this.securityEvents.passwordChanged(userId, token);
     this.events.record({
       subject: userId,
       type: 'PASSWORD_RESET',
@@ -276,58 +280,6 @@ export class AuthService {
       method: 'local',
       ...meta,
     });
-  }
-
-  // ---------------------------------------------------------------- eventos de seguridad (best-effort)
-
-  /** Atributos de jerarquía de los claims del IdP, según las rutas configuradas del proveedor (si las hay). */
-  private hierarchyOf(
-    config: { hierarchyClaimPaths?: { tenant?: string; group?: string; unit?: string } },
-    claims: unknown,
-  ): HierarchyAttributes {
-    const paths = config.hierarchyClaimPaths;
-    if (!paths) return {};
-    const tenantId = paths.tenant ? extractFirst(claims, paths.tenant) : undefined;
-    const groupId = paths.group ? extractFirst(claims, paths.group) : undefined;
-    const unitId = paths.unit ? extractFirst(claims, paths.unit) : undefined;
-    return {
-      ...(tenantId ? { tenantId } : {}),
-      ...(groupId ? { groupId } : {}),
-      ...(unitId ? { unitId } : {}),
-    };
-  }
-
-  /** Tras un login exitoso: dispositivo visto y atributos. No se espera y nunca falla el login. */
-  private afterLogin(
-    userId: string,
-    email: string | undefined,
-    meta: RequestMeta,
-    attributes: HierarchyAttributes = {},
-  ): void {
-    if (!this.contentSecurity.active) return;
-    if (meta.deviceId) {
-      void this.contentSecurity.deviceSeen({
-        userId,
-        email,
-        deviceId: meta.deviceId,
-        userAgent: meta.userAgent,
-        ip: meta.ip,
-        requestId: meta.requestId,
-      });
-    }
-    void this.contentSecurity.setAttributes(userId, attributes);
-  }
-
-  private async notifyPasswordChanged(userId: string, token: string): Promise<void> {
-    if (!this.contentSecurity.active) return;
-    try {
-      const email = (await this.repo.findUserById(userId))?.email ?? undefined;
-      await this.contentSecurity.passwordChanged(userId, email, token);
-    } catch (error) {
-      this.logger.warn(
-        `No se pudo notificar el cambio de contraseña: ${error instanceof Error ? error.message : 'error'}`,
-      );
-    }
   }
 
   // ---------------------------------------------------------------- sesión
