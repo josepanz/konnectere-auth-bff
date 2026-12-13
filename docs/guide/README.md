@@ -8,13 +8,13 @@ Base de la API: `/api/auth/v1`. Puerto local: `3001`.
 
 ## Índice
 
-| Documento | Contenido |
-|---|---|
-| [endpoints.md](./endpoints.md) | Los 38 endpoints: método y ruta, autenticación, permisos, headers, body/query, respuestas, errores y ejemplos curl. |
-| [configuracion.md](./configuracion.md) | Cada variable de entorno (tipo, default, requerida, descripción y ejemplo), proveedores OIDC y local, fuentes de permisos y puntos de extensión. |
-| [implementacion.md](./implementacion.md) | Levantar en local (Docker y pnpm), migraciones (ADR 0013), despliegue con kustomize, integración M2M y cómo agregar un endpoint. |
-| [diagramas.md](./diagramas.md) | Secuencia de login OIDC y sesión, llamada M2M y modelo de datos (ER desde Prisma). |
-| [troubleshooting.md](./troubleshooting.md) | Errores reales de arranque, login, sesión, reset, M2M, base y despliegue, más las inconsistencias detectadas. |
+| Documento                                  | Contenido                                                                                                                                        |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [endpoints.md](./endpoints.md)             | Los 38 endpoints: método y ruta, autenticación, permisos, headers, body/query, respuestas, errores y ejemplos curl.                              |
+| [configuracion.md](./configuracion.md)     | Cada variable de entorno (tipo, default, requerida, descripción y ejemplo), proveedores OIDC y local, fuentes de permisos y puntos de extensión. |
+| [implementacion.md](./implementacion.md)   | Levantar en local (Docker y pnpm), migraciones (ADR 0013), despliegue con kustomize, integración M2M y cómo agregar un endpoint.                 |
+| [diagramas.md](./diagramas.md)             | Secuencia de login OIDC y sesión, llamada M2M y modelo de datos (ER desde Prisma).                                                               |
+| [troubleshooting.md](./troubleshooting.md) | Errores reales de arranque, login, sesión, reset, M2M, base y despliegue, más las inconsistencias detectadas.                                    |
 
 ## Lectura rápida
 
