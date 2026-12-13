@@ -185,7 +185,7 @@ curl -i -X POST "$AUTH/login/local" \
 - **Auth:** pública. **Rate limit:** ruta `password` (20/min por IP).
 - **Body:** `{ identifier: string(1–254), provider?: string(≤32) }`.
 - **Respuestas:** siempre `202 { "accepted": true }`, exista o no el usuario, esté o no habilitado (no revela existencia). Sólo genera token si el usuario tiene email, está `ACTIVE` y tiene contraseña local.
-- **Nota:** el envío lo hace el `Notifier` inyectado. En la implementación por defecto (`LogNotifier`) **no se envía correo**: en producción sólo registra que no hay notifier configurado. Ver `troubleshooting.md`.
+- **Nota:** el envío lo hace el `Notifier` configurado (`NOTIFIER=content`: correo por el servicio content). Con `NOTIFIER=log` no sale ningún correo (en producción exige `ALLOW_LOG_NOTIFIER=true`). Si content falla, el endpoint igual responde `202` (no revela existencia) y el error queda en el log.
 - `400` validación; `404` `Proveedor local no encontrado`.
 
 ```bash
@@ -518,7 +518,7 @@ curl -s -X POST "$AUTH/internal/users" \
 }
 ```
 
-> `invitation.sent` vale `true` cuando hay email, pero con el `LogNotifier` por defecto **no sale ningún correo**. Ver `troubleshooting.md`.
+> `invitation.sent` vale `true` sólo si content aceptó el correo (ACCEPTED y no simulado). Con `LogNotifier`, o si content falla, vale `false` (el token igual se creó; reenviar con `force-reset`).
 
 ### 17. PATCH /api/auth/v1/internal/users/:id
 
@@ -612,7 +612,7 @@ curl -s -X POST "$AUTH/internal/users/0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d/force
 
 ### 22. POST /api/auth/v1/internal/users/:id/sessions/revoke
 
-- **Efecto:** borra del store Redis todas las sesiones cuyo `userId` coincide (escaneo `knx:sess:*`).
+- **Efecto:** borra del store Redis las sesiones del usuario usando el índice `knx:usess:<userId>` (set de sids con TTL = `SESSION_ABSOLUTE_TTL_SECONDS`), O(sesiones del usuario). Durante `SESSION_ABSOLUTE_TTL_SECONDS` tras el primer arranque con el índice (marca `knx:usess-since`) complementa con `SCAN knx:sess:*` para las sesiones creadas antes; después deja de escanear.
 - **Respuesta:** `200 { "revoked": number }`. `409` `La estrategia de sesión jwt no permite revocar sesiones del lado servidor; usar SESSION_STRATEGY=redis`. `404` usuario.
 
 ```bash

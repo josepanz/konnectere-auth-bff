@@ -9,6 +9,8 @@ export interface AuthSession extends StoredSession {
   subject: string;
   permissionParts?: Partial<Record<PermissionSourceName, string[]>>;
   endpointFetchedAt?: number;
+  /** Cuándo se leyó por última vez la fuente `database` (epoch ms); gobierna la recarga periódica. */
+  databaseLoadedAt?: number;
 }
 
 /** Sesión pública: sin tokens ni datos internos. */

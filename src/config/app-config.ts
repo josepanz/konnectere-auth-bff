@@ -54,6 +54,23 @@ const envSchema = z.object({
 
   AUTH_PROVIDERS: z.string().default('local'),
 
+  // Notificaciones (reset de contraseña, invitación): `content` envía por el servicio content vía M2M.
+  NOTIFIER: z.enum(['log', 'content']).optional(),
+  ALLOW_LOG_NOTIFIER: bool(false),
+  CONTENT_INTERNAL_URL: z.url().optional(),
+  CONTENT_API_KEY: z.string().min(1).optional(),
+  CONTENT_RESET_TEMPLATE: z.string().min(1).default('password-reset'),
+  CONTENT_LOCALE: z.string().min(2).default('es'),
+  CONTENT_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
+
+  // Settings de seguridad desde admin-bff (GET /internal/settings, M2M). Ambas o ninguna.
+  ADMIN_INTERNAL_URL: z.url().optional(),
+  ADMIN_API_KEY: z.string().min(1).optional(),
+  SETTINGS_CACHE_SECONDS: z.coerce.number().int().min(0).default(60),
+
+  // Permisos de la fuente `database`: recarga periódica en /session (0 = sólo en login/refresh/recarga forzada).
+  PERMISSIONS_DB_RELOAD_SECONDS: z.coerce.number().int().min(0).default(300),
+
   // API interna M2M: id:sha256hex[,id:sha256hex]
   SERVICE_API_KEYS: z.string().optional(),
 });
@@ -88,7 +105,26 @@ export interface AppConfig {
   providers: ProviderConfig[];
   /** API keys M2M (`id -> sha256 hex`) de la API interna `/internal/*`. */
   serviceKeys: ReadonlyMap<string, string>;
+  notifier: NotifierConfig;
+  /** Origen de `security.*` (admin-bff); sin él rigen las variables de entorno. */
+  adminSettings?: { baseUrl: string; apiKey: string; cacheSeconds: number; timeoutMs: number };
+  /** Segundos tras los que /session vuelve a leer los permisos de la fuente `database` (0 = nunca). */
+  permissionsDbReloadSeconds: number;
 }
+
+export type NotifierConfig =
+  | { kind: 'log'; printLinks: boolean }
+  | {
+      kind: 'content';
+      baseUrl: string;
+      apiKey: string;
+      resetTemplate: string;
+      locale: string;
+      timeoutMs: number;
+    };
+
+export const CONTENT_INTERNAL_PATH = '/api/content/v1/internal';
+export const ADMIN_INTERNAL_PATH = '/api/admin/v1/internal';
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -118,6 +154,10 @@ function parseKeys(raw: string | undefined): ReadonlyMap<string, string> {
   }
 }
 
+function optional<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {
+  return (value === undefined ? {} : { [key]: value }) as { [P in K]?: V };
+}
+
 type Env = z.infer<typeof envSchema>;
 
 function parseEnv(env: Record<string, string | undefined>): Env {
@@ -127,6 +167,55 @@ function parseEnv(env: Record<string, string | undefined>): Env {
     throw new ConfigError(`Configuración inválida:\n- ${issues.join('\n- ')}`);
   }
   return parsed.data;
+}
+
+function buildNotifier(e: Env, isProduction: boolean): NotifierConfig {
+  const kind = e.NOTIFIER ?? (e.CONTENT_INTERNAL_URL ? 'content' : 'log');
+  if (kind === 'log') {
+    if (isProduction && !e.ALLOW_LOG_NOTIFIER) {
+      throw new ConfigError(
+        'NOTIFIER=log en producción: el reset de contraseña y las invitaciones no se enviarían. ' +
+          'Configurar NOTIFIER=content (CONTENT_INTERNAL_URL y CONTENT_API_KEY) o, si es deliberado, ALLOW_LOG_NOTIFIER=true',
+      );
+    }
+    return { kind: 'log', printLinks: !isProduction };
+  }
+  if (!e.CONTENT_INTERNAL_URL || !e.CONTENT_API_KEY) {
+    throw new ConfigError('NOTIFIER=content requiere CONTENT_INTERNAL_URL y CONTENT_API_KEY');
+  }
+  const baseUrl = stripTrailingSlashes(e.CONTENT_INTERNAL_URL);
+  if (!baseUrl.endsWith(CONTENT_INTERNAL_PATH)) {
+    throw new ConfigError(
+      `CONTENT_INTERNAL_URL debe terminar en ${CONTENT_INTERNAL_PATH} (p. ej. http://content:3004${CONTENT_INTERNAL_PATH})`,
+    );
+  }
+  return {
+    kind: 'content',
+    baseUrl,
+    apiKey: e.CONTENT_API_KEY,
+    resetTemplate: e.CONTENT_RESET_TEMPLATE,
+    locale: e.CONTENT_LOCALE,
+    timeoutMs: e.CONTENT_TIMEOUT_MS,
+  };
+}
+
+function buildAdminSettings(e: Env): AppConfig['adminSettings'] {
+  if (!e.ADMIN_INTERNAL_URL && !e.ADMIN_API_KEY) return undefined;
+  if (!e.ADMIN_INTERNAL_URL || !e.ADMIN_API_KEY) {
+    throw new ConfigError('ADMIN_INTERNAL_URL y ADMIN_API_KEY se configuran juntas');
+  }
+  const baseUrl = stripTrailingSlashes(e.ADMIN_INTERNAL_URL);
+  if (!baseUrl.endsWith(ADMIN_INTERNAL_PATH)) {
+    throw new ConfigError(
+      `ADMIN_INTERNAL_URL debe terminar en ${ADMIN_INTERNAL_PATH} (p. ej. http://admin:3002${ADMIN_INTERNAL_PATH})`,
+    );
+  }
+  return {
+    baseUrl,
+    apiKey: e.ADMIN_API_KEY,
+    cacheSeconds: e.SETTINGS_CACHE_SECONDS,
+    timeoutMs: e.CONTENT_TIMEOUT_MS,
+  };
 }
 
 function buildSession(e: Env): AppConfig['session'] {
@@ -194,9 +283,12 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     passwordResetUrlTemplate:
       e.PASSWORD_RESET_URL_TEMPLATE ?? `${appBaseUrl}/auth/reset-password?token={token}`,
     serviceKeys: parseKeys(e.SERVICE_API_KEYS),
+    permissionsDbReloadSeconds: e.PERMISSIONS_DB_RELOAD_SECONDS,
     providers: parseProviders(providerIds, env, {
       publicApiUrl,
       isProduction,
     }),
+    notifier: buildNotifier(e, isProduction),
+    ...optional('adminSettings', buildAdminSettings(e)),
   };
 }
