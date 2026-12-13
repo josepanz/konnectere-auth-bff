@@ -29,6 +29,7 @@ import {
   LOGIN_STATE_COOKIE,
   newCsrfToken,
   setCsrfCookie,
+  setDeviceCookie,
   setLoginStateCookie,
   setSessionCookie,
 } from '../common/cookies.js';
@@ -37,6 +38,11 @@ import { APP_CONFIG, type AppConfig } from '../config/app-config.js';
 import type { RequestMeta } from '../events/login-events.service.js';
 import type { SessionHandle } from '@konnectere/bff-kit';
 import type { AuthSession } from './auth-session.js';
+import {
+  DEVICE_COOKIE,
+  DEVICE_COOKIE_MAX_AGE_SECONDS,
+  resolveDeviceId,
+} from '../security/device.js';
 import { forgotBody, localLoginBody, resetBody, returnToQuery } from './auth.dto.js';
 import { AuthService } from './auth.service.js';
 
@@ -55,6 +61,15 @@ export class AuthController {
     private readonly auth: AuthService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
+
+  /** Meta del login con el id de dispositivo de la cookie `knx_did` (se crea y escribe si falta). */
+  private loginMeta(req: Request, res: Response): RequestMeta {
+    const device = resolveDeviceId(parseCookies(req.headers.cookie)[DEVICE_COOKIE]);
+    if (device.fresh) {
+      setDeviceCookie(res, device.id, DEVICE_COOKIE_MAX_AGE_SECONDS, this.config.cookies);
+    }
+    return { ...metaOf(req), deviceId: device.id };
+  }
 
   private sidOf(req: Request): string | undefined {
     return parseCookies(req.headers.cookie)[SESSION_COOKIE];
@@ -108,7 +123,7 @@ export class AuthController {
       search,
       stateCookie: cookies[LOGIN_STATE_COOKIE],
       previousSid: cookies[SESSION_COOKIE],
-      meta: metaOf(req),
+      meta: this.loginMeta(req, res),
     });
     this.writeSessionCookies(res, result.handle, newCsrfToken());
     res.redirect(302, result.returnTo);
@@ -129,7 +144,7 @@ export class AuthController {
       password: input.password,
       returnTo: input.returnTo,
       previousSid: this.sidOf(req),
-      meta: metaOf(req),
+      meta: this.loginMeta(req, res),
     });
     this.writeSessionCookies(res, result.handle, newCsrfToken());
     return { session: result.session, returnTo: result.returnTo };

@@ -8,6 +8,19 @@ import { PrismaClient } from '../generated/prisma/client.js';
 
 const ROLES: Record<string, string[]> = {
   'platform-admin': ['platform:admin'],
+  'content-manager': [
+    'content:templates.read',
+    'content:templates.write',
+    'content:messages.read',
+    'content:messages.read-content',
+    'content:notifications.send',
+    'content:broadcasts.read',
+    'content:broadcasts.write',
+    'content:announcements.read',
+    'content:announcements.write',
+    'content:events.read',
+    'content:events.write',
+  ],
   'crm-manager': [
     'crm:contacts.read',
     'crm:contacts.write',
