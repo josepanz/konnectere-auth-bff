@@ -1,11 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
+import type { Provider } from '@nestjs/common';
 import type { ThrottlerModuleOptions } from '@nestjs/throttler';
 import type { Params } from 'nestjs-pino';
 import type { RedisLike, SessionModuleOptions } from '@konnectere/bff-kit';
 import type { AppConfig } from './config/app-config.js';
 import type { LocalProviderConfig, OidcProviderConfig } from './config/providers-config.js';
-import { LocalProvider, Notifier, PasswordService } from './providers/local.provider.js';
+import { HTTP_FETCH, type FetchLike } from './permissions/permissions.service.js';
+import { ContentNotifier } from './providers/content.notifier.js';
+import {
+  LocalProvider,
+  LogNotifier,
+  Notifier,
+  PasswordService,
+} from './providers/local.provider.js';
 import { OidcPortFactory } from './providers/oidc.port.js';
 import { OidcProvider } from './providers/oidc.provider.js';
 import { ProviderRegistry, type ProviderFactory } from './providers/provider.registry.js';
@@ -118,5 +126,17 @@ export function providerRegistryFactory(config: AppConfig) {
       },
     ];
     return new ProviderRegistry(config.providers, factories);
+  };
+}
+
+/** `Notifier` de reset de contraseña: content si está configurado; si no, solo log. */
+export function notifierProvider(config: AppConfig): Provider {
+  return {
+    provide: Notifier,
+    inject: [HTTP_FETCH],
+    useFactory: (fetchImpl: FetchLike) =>
+      config.notifier.kind === 'content'
+        ? new ContentNotifier(config.notifier, fetchImpl)
+        : new LogNotifier(config.notifier.printLinks),
   };
 }

@@ -1,5 +1,6 @@
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { auditPrisma } from '@konnectere/bff-kit';
 import { PrismaClient, Prisma } from '../generated/prisma/client.js';
 import {
   AuthRepository,
@@ -23,8 +24,15 @@ const userSelect = {
   lockedUntil: true,
 } satisfies Prisma.UserSelect;
 
+/**
+ * Cliente de Prisma con la extensión de auditoría (`auditPrisma`): las escrituras y `$transaction` toman el contexto
+ * ambiente (actor, motivo, traza) y lo fijan como `knx.*` para el trigger. Sin la migración de auditoría o sin
+ * contexto no cambia nada: el trigger registra `system:<application_name>`.
+ */
 export function createPrismaClient(databaseUrl: string): PrismaClient {
-  return new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
+  return auditPrisma(
+    new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) }),
+  );
 }
 
 export const PRISMA_CLIENT = Symbol('PRISMA_CLIENT');
