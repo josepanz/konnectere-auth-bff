@@ -1,3 +1,9 @@
+## [1.4.4-beta.3](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.4-beta.2...v1.4.4-beta.3) (2026-12-13)
+
+### Bug Fixes
+
+* **deps:** toma bff-kit y contracts 1.8.0 de platform ([7c66dc6](https://github.com/josepanz/konnectere-auth-bff/commit/7c66dc67f5d30bbcd8456627079635570350ec5a))
+
 ## [1.4.4-beta.2](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.4-beta.1...v1.4.4-beta.2) (2026-12-13)
 
 ### Bug Fixes
