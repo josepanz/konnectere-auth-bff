@@ -1,3 +1,23 @@
+## [1.5.0](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.4...v1.5.0) (2026-12-13)
+
+### Features
+
+* **security:** device-seen, password-changed y atributos de jerarquia hacia content ([1af989f](https://github.com/josepanz/konnectere-auth-bff/commit/1af989f87e1249591065d5e2ce8b3dde07022c72))
+
+### Bug Fixes
+
+* **security:** clave de idempotencia aleatoria para password-changed ([b40537d](https://github.com/josepanz/konnectere-auth-bff/commit/b40537dc1aacddc7986cd0845857e0dee5538ff6))
+
+## [1.5.0-next.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.4...v1.5.0-next.1) (2026-12-13)
+
+### Features
+
+* **security:** device-seen, password-changed y atributos de jerarquia hacia content ([1af989f](https://github.com/josepanz/konnectere-auth-bff/commit/1af989f87e1249591065d5e2ce8b3dde07022c72))
+
+### Bug Fixes
+
+* **security:** clave de idempotencia aleatoria para password-changed ([b40537d](https://github.com/josepanz/konnectere-auth-bff/commit/b40537dc1aacddc7986cd0845857e0dee5538ff6))
+
 ## [1.5.0-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.4.4...v1.5.0-beta.1) (2026-12-13)
 
 ### Features
