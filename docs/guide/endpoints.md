@@ -6,20 +6,20 @@ Referencia de **todos** los endpoints HTTP del BFF, extraída de los controllers
 
 ## Convenciones comunes
 
-| Tema | Regla (según el código) |
-|---|---|
-| Prefijo | Todo cuelga de `/api/auth/v1` (`GLOBAL_PREFIX` en `src/bootstrap.ts`). |
-| Formato de error | `application/problem+json` (RFC 9457) vía `ProblemDetailsFilter` de `@konnectere/bff-kit`: `type`, `title`, `status`, `detail`, `instance`, `requestId` y, en errores de validación, `errors` (lista de `campo: mensaje`). |
-| Validación | Zod (`parseOrBadRequest`). Un body/query inválido responde **400** con `errors`. |
-| Trazabilidad | `X-Request-Id` se propaga (si viene válido, de 8 a 128 caracteres `[A-Za-z0-9._-]`; si no, se genera). |
-| Versión | Todas las respuestas llevan `X-Service-Version` (versión del `package.json`). |
-| Seguridad HTTP | `helmet`; `x-powered-by` deshabilitado. CORS **cerrado a propósito**: el shell se sirve del mismo origen vía ingress. |
-| Sesión | Cookie `knx_sid` (httpOnly, `SameSite=Lax`). Sólo el servidor la lee; la sesión vive en Redis (`SESSION_STRATEGY=redis`) o en una cookie JWE (`jwt`). |
-| CSRF | Double-submit: cookie `knx_csrf` (legible por JS) debe ser igual al header `X-CSRF-Token` en métodos no seguros. Lo exigen `CsrfGuard` en `/refresh`, `/session/permissions/refresh` y `/logout`. |
-| M2M | Header `X-Api-Key` validado por `ServiceAuthGuard` contra los hashes SHA-256 de `SERVICE_API_KEYS`. Sin key: **401** `API key requerida`; key inválida: **401** `API key inválida`. La API interna no lleva CSRF ni rate limit (`@SkipThrottle`). |
-| Rate limit | Por IP (`RATE_LIMIT_MAX` por `RATE_LIMIT_TTL_SECONDS`, por defecto 300/60 s). Las rutas `login`, `callback` y `password` usan además `RATE_LIMIT_AUTH_MAX` (20/60 s). Exceso: **429**. |
-| Versionado de escritura | **Este BFF no usa `If-Match` ni `version`** (sólo los BFF de CRM). Las precondiciones son por estado (p. ej. token de reset de un solo uso). |
-| Permisos | Los endpoints de sesión no piden permiso de negocio: sólo sesión válida. Los `internal/*` son M2M (`X-Api-Key`), sin permiso por rol. |
+| Tema                    | Regla (según el código)                                                                                                                                                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Prefijo                 | Todo cuelga de `/api/auth/v1` (`GLOBAL_PREFIX` en `src/bootstrap.ts`).                                                                                                                                                                            |
+| Formato de error        | `application/problem+json` (RFC 9457) vía `ProblemDetailsFilter` de `@konnectere/bff-kit`: `type`, `title`, `status`, `detail`, `instance`, `requestId` y, en errores de validación, `errors` (lista de `campo: mensaje`).                        |
+| Validación              | Zod (`parseOrBadRequest`). Un body/query inválido responde **400** con `errors`.                                                                                                                                                                  |
+| Trazabilidad            | `X-Request-Id` se propaga (si viene válido, de 8 a 128 caracteres `[A-Za-z0-9._-]`; si no, se genera).                                                                                                                                            |
+| Versión                 | Todas las respuestas llevan `X-Service-Version` (versión del `package.json`).                                                                                                                                                                     |
+| Seguridad HTTP          | `helmet`; `x-powered-by` deshabilitado. CORS **cerrado a propósito**: el shell se sirve del mismo origen vía ingress.                                                                                                                             |
+| Sesión                  | Cookie `knx_sid` (httpOnly, `SameSite=Lax`). Sólo el servidor la lee; la sesión vive en Redis (`SESSION_STRATEGY=redis`) o en una cookie JWE (`jwt`).                                                                                             |
+| CSRF                    | Double-submit: cookie `knx_csrf` (legible por JS) debe ser igual al header `X-CSRF-Token` en métodos no seguros. Lo exigen `CsrfGuard` en `/refresh`, `/session/permissions/refresh` y `/logout`.                                                 |
+| M2M                     | Header `X-Api-Key` validado por `ServiceAuthGuard` contra los hashes SHA-256 de `SERVICE_API_KEYS`. Sin key: **401** `API key requerida`; key inválida: **401** `API key inválida`. La API interna no lleva CSRF ni rate limit (`@SkipThrottle`). |
+| Rate limit              | Por IP (`RATE_LIMIT_MAX` por `RATE_LIMIT_TTL_SECONDS`, por defecto 300/60 s). Las rutas `login`, `callback` y `password` usan además `RATE_LIMIT_AUTH_MAX` (20/60 s). Exceso: **429**.                                                            |
+| Versionado de escritura | **Este BFF no usa `If-Match` ni `version`** (sólo los BFF de CRM). Las precondiciones son por estado (p. ej. token de reset de un solo uso).                                                                                                      |
+| Permisos                | Los endpoints de sesión no piden permiso de negocio: sólo sesión válida. Los `internal/*` son M2M (`X-Api-Key`), sin permiso por rol.                                                                                                             |
 
 > Las respuestas de ejemplo usan IDs y correos ficticios (`example.test`). Los valores de `<SID>`, `<CSRF>` y
 > `<API_KEY>` son placeholders: no usar secretos reales en documentación.
@@ -36,6 +36,7 @@ export CSRF='<CSRF>'                # valor de la cookie knx_csrf (igual al head
 ## Índice
 
 **Sesión y login (público o con cookie)**
+
 1. [GET /providers](#1-get-apiauthv1providers)
 2. [GET /login/:providerId](#2-get-apiauthv1loginproviderid)
 3. [GET /callback/:providerId](#3-get-apiauthv1callbackproviderid)
@@ -48,36 +49,9 @@ export CSRF='<CSRF>'                # valor de la cookie knx_csrf (igual al head
 10. [POST /logout](#10-post-apiauthv1logout)
 11. [GET /me/login-events](#11-get-apiauthv1melogin-events)
 
-**Health**
-12. [GET /health](#12-get-apiauthv1health)
-13. [GET /health/ready](#13-get-apiauthv1healthready)
+**Health** 12. [GET /health](#12-get-apiauthv1health) 13. [GET /health/ready](#13-get-apiauthv1healthready)
 
-**API interna M2M (`X-Api-Key`)**
-14. [GET /internal/users](#14-get-apiauthv1internalusers)
-15. [GET /internal/users/:id](#15-get-apiauthv1internalusersid)
-16. [POST /internal/users](#16-post-apiauthv1internalusers)
-17. [PATCH /internal/users/:id](#17-patch-apiauthv1internalusersid)
-18. [POST /internal/users/:id/enable](#18-post-apiauthv1internalusersidenable)
-19. [POST /internal/users/:id/disable](#19-post-apiauthv1internalusersiddisable)
-20. [POST /internal/users/:id/unlock](#20-post-apiauthv1internalusersidunlock)
-21. [POST /internal/users/:id/force-reset](#21-post-apiauthv1internalusersidforce-reset)
-22. [POST /internal/users/:id/sessions/revoke](#22-post-apiauthv1internalusersidsessionsrevoke)
-23. [DELETE /internal/users/:id/identities/:identityId](#23-delete-apiauthv1internalusersididentitiesidentityid)
-24. [PUT /internal/users/:id/roles/:roleId](#24-put-apiauthv1internalusersidrolesroleid)
-25. [DELETE /internal/users/:id/roles/:roleId](#25-delete-apiauthv1internalusersidrolesroleid)
-26. [GET /internal/login-events](#26-get-apiauthv1internallogin-events)
-27. [GET /internal/roles](#27-get-apiauthv1internalroles)
-28. [GET /internal/roles/:id](#28-get-apiauthv1internalrolesid)
-29. [POST /internal/roles](#29-post-apiauthv1internalroles)
-30. [PATCH /internal/roles/:id](#30-patch-apiauthv1internalrolesid)
-31. [DELETE /internal/roles/:id](#31-delete-apiauthv1internalrolesid)
-32. [PUT /internal/roles/:id/permissions](#32-put-apiauthv1internalrolesidpermissions)
-33. [PUT /internal/roles/:id/permissions/:permissionId](#33-put-apiauthv1internalrolesidpermissionspermissionid)
-34. [DELETE /internal/roles/:id/permissions/:permissionId](#34-delete-apiauthv1internalrolesidpermissionspermissionid)
-35. [GET /internal/permissions](#35-get-apiauthv1internalpermissions)
-36. [POST /internal/permissions](#36-post-apiauthv1internalpermissions)
-37. [PATCH /internal/permissions/:id](#37-patch-apiauthv1internalpermissionsid)
-38. [DELETE /internal/permissions/:id](#38-delete-apiauthv1internalpermissionsid)
+**API interna M2M (`X-Api-Key`)** 14. [GET /internal/users](#14-get-apiauthv1internalusers) 15. [GET /internal/users/:id](#15-get-apiauthv1internalusersid) 16. [POST /internal/users](#16-post-apiauthv1internalusers) 17. [PATCH /internal/users/:id](#17-patch-apiauthv1internalusersid) 18. [POST /internal/users/:id/enable](#18-post-apiauthv1internalusersidenable) 19. [POST /internal/users/:id/disable](#19-post-apiauthv1internalusersiddisable) 20. [POST /internal/users/:id/unlock](#20-post-apiauthv1internalusersidunlock) 21. [POST /internal/users/:id/force-reset](#21-post-apiauthv1internalusersidforce-reset) 22. [POST /internal/users/:id/sessions/revoke](#22-post-apiauthv1internalusersidsessionsrevoke) 23. [DELETE /internal/users/:id/identities/:identityId](#23-delete-apiauthv1internalusersididentitiesidentityid) 24. [PUT /internal/users/:id/roles/:roleId](#24-put-apiauthv1internalusersidrolesroleid) 25. [DELETE /internal/users/:id/roles/:roleId](#25-delete-apiauthv1internalusersidrolesroleid) 26. [GET /internal/login-events](#26-get-apiauthv1internallogin-events) 27. [GET /internal/roles](#27-get-apiauthv1internalroles) 28. [GET /internal/roles/:id](#28-get-apiauthv1internalrolesid) 29. [POST /internal/roles](#29-post-apiauthv1internalroles) 30. [PATCH /internal/roles/:id](#30-patch-apiauthv1internalrolesid) 31. [DELETE /internal/roles/:id](#31-delete-apiauthv1internalrolesid) 32. [PUT /internal/roles/:id/permissions](#32-put-apiauthv1internalrolesidpermissions) 33. [PUT /internal/roles/:id/permissions/:permissionId](#33-put-apiauthv1internalrolesidpermissionspermissionid) 34. [DELETE /internal/roles/:id/permissions/:permissionId](#34-delete-apiauthv1internalrolesidpermissionspermissionid) 35. [GET /internal/permissions](#35-get-apiauthv1internalpermissions) 36. [POST /internal/permissions](#36-post-apiauthv1internalpermissions) 37. [PATCH /internal/permissions/:id](#37-patch-apiauthv1internalpermissionsid) 38. [DELETE /internal/permissions/:id](#38-delete-apiauthv1internalpermissionsid)
 
 ---
 
@@ -97,8 +71,20 @@ curl -s "$AUTH/providers"
 ```json
 {
   "providers": [
-    { "id": "keycloak", "type": "oidc", "displayName": "Keycloak (dev)", "icon": "keycloak", "flow": "redirect" },
-    { "id": "local", "type": "local", "displayName": "Email y contraseña", "icon": "key", "flow": "credentials" }
+    {
+      "id": "keycloak",
+      "type": "oidc",
+      "displayName": "Keycloak (dev)",
+      "icon": "keycloak",
+      "flow": "redirect"
+    },
+    {
+      "id": "local",
+      "type": "local",
+      "displayName": "Email y contraseña",
+      "icon": "key",
+      "flow": "credentials"
+    }
   ]
 }
 ```
@@ -109,9 +95,9 @@ curl -s "$AUTH/providers"
 - **Permiso:** ninguno.
 - **Path:** `providerId` (`[a-z][a-z0-9-]{0,31}`), debe ser un proveedor **OIDC** habilitado.
 
-| Query | Tipo | Req. | Validación |
-|---|---|---|---|
-| `returnTo` | string | no | ≤ 2048 caracteres, sin caracteres de control ni `\`. Ruta relativa (`/crm/contacts`, nunca `//host`) o URL absoluta http(s) cuyo origen esté en `ALLOWED_RETURN_ORIGINS`. Si no viene: `APP_BASE_URL/`. |
+| Query      | Tipo   | Req. | Validación                                                                                                                                                                                              |
+| ---------- | ------ | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `returnTo` | string | no   | ≤ 2048 caracteres, sin caracteres de control ni `\`. Ruta relativa (`/crm/contacts`, nunca `//host`) o URL absoluta http(s) cuyo origen esté en `ALLOWED_RETURN_ORIGINS`. Si no viene: `APP_BASE_URL/`. |
 
 - **Respuestas:**
   - `302` a la URL de autorización del IdP (Authorization Code + PKCE, `state`, `nonce`) y cookie `knx_login` (httpOnly, `Path=/api/auth/v1`, 10 minutos).
@@ -156,12 +142,12 @@ curl -i -b 'knx_login=<sealed-state>' \
 - **CSRF:** no aplica (no hay sesión). Protección: cookie `SameSite=Lax` y rate limit de login.
 - **Rate limit:** ruta de login (20/min por IP por defecto).
 
-| Campo (body JSON) | Tipo | Req. | Validación |
-|---|---|---|---|
-| `identifier` | string | sí | 1–254 caracteres (email o username). |
-| `password` | string | sí | 1–256 caracteres. |
-| `provider` | string | no | ≤ 32. Si falta, se usa el primer proveedor `local` configurado. |
-| `returnTo` | string | no | Mismas reglas que en `/login`. |
+| Campo (body JSON) | Tipo   | Req. | Validación                                                      |
+| ----------------- | ------ | ---- | --------------------------------------------------------------- |
+| `identifier`      | string | sí   | 1–254 caracteres (email o username).                            |
+| `password`        | string | sí   | 1–256 caracteres.                                               |
+| `provider`        | string | no   | ≤ 32. Si falta, se usa el primer proveedor `local` configurado. |
+| `returnTo`        | string | no   | Mismas reglas que en `/login`.                                  |
 
 - **Respuestas:**
   - `200` `{ session, returnTo }` + `Set-Cookie` de `knx_sid` y `knx_csrf`.
@@ -217,11 +203,11 @@ curl -i -X POST "$AUTH/password/forgot" \
 - **Auth:** pública (el token de un solo uso es la credencial). **Rate limit:** ruta `password`.
 - **Body:**
 
-| Campo | Tipo | Req. | Validación |
-|---|---|---|---|
-| `token` | string | sí | 16–256 caracteres. Se guarda sólo su SHA-256. |
-| `password` | string | sí | 1–256 en DTO; la **política** del proveedor se valida después (ver `422`). |
-| `provider` | string | no | ≤ 32. |
+| Campo      | Tipo   | Req. | Validación                                                                 |
+| ---------- | ------ | ---- | -------------------------------------------------------------------------- |
+| `token`    | string | sí   | 16–256 caracteres. Se guarda sólo su SHA-256.                              |
+| `password` | string | sí   | 1–256 en DTO; la **política** del proveedor se valida después (ver `422`). |
+| `provider` | string | no   | ≤ 32.                                                                      |
 
 - **Política de contraseña** (`PASSWORD_MIN_LENGTH`, por defecto 12): mínimo N caracteres, máximo 128, mayúsculas y minúsculas, al menos un dígito y un símbolo.
 - **Respuestas:**
@@ -279,7 +265,15 @@ curl -s -X POST "$AUTH/refresh" \
 ```
 
 ```json
-{ "userId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d", "provider": "keycloak", "authMethod": "oidc", "username": "demo.viewer", "roles": ["crm-viewer"], "permissions": ["crm:contacts.read"], "expiresAt": 1797044277829 }
+{
+  "userId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d",
+  "provider": "keycloak",
+  "authMethod": "oidc",
+  "username": "demo.viewer",
+  "roles": ["crm-viewer"],
+  "permissions": ["crm:contacts.read"],
+  "expiresAt": 1797044277829
+}
 ```
 
 ### 9. POST /api/auth/v1/session/permissions/refresh
@@ -294,7 +288,15 @@ curl -s -X POST "$AUTH/session/permissions/refresh" \
 ```
 
 ```json
-{ "userId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d", "provider": "local", "authMethod": "local", "username": "ana.perez", "roles": ["crm-vendedor"], "permissions": ["crm:contacts.read", "crm:contacts.write", "crm:deals.read"], "expiresAt": 1797044277829 }
+{
+  "userId": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d",
+  "provider": "local",
+  "authMethod": "local",
+  "username": "ana.perez",
+  "roles": ["crm-vendedor"],
+  "permissions": ["crm:contacts.read", "crm:contacts.write", "crm:deals.read"],
+  "expiresAt": 1797044277829
+}
 ```
 
 ### 10. POST /api/auth/v1/logout
@@ -309,7 +311,9 @@ curl -s -X POST "$AUTH/logout" \
 ```
 
 ```json
-{ "endSessionUrl": "https://idp.example.test/realms/konnectere/protocol/openid-connect/logout?id_token_hint=...&post_logout_redirect_uri=http%3A%2F%2Flocalhost%3A5173%2F" }
+{
+  "endSessionUrl": "https://idp.example.test/realms/konnectere/protocol/openid-connect/logout?id_token_hint=...&post_logout_redirect_uri=http%3A%2F%2Flocalhost%3A5173%2F"
+}
 ```
 
 ### 11. GET /api/auth/v1/me/login-events
@@ -317,10 +321,10 @@ curl -s -X POST "$AUTH/logout" \
 - **Auth:** cookie `knx_sid` (sólo los eventos del propio usuario).
 - **Query:**
 
-| Query | Tipo | Req. | Validación |
-|---|---|---|---|
-| `limit` | number | no (20) | entero 1–100. |
-| `cursor` | UUID | no | id del último elemento de la página anterior (UUIDv7, ordenable). |
+| Query    | Tipo   | Req.    | Validación                                                        |
+| -------- | ------ | ------- | ----------------------------------------------------------------- |
+| `limit`  | number | no (20) | entero 1–100.                                                     |
+| `cursor` | UUID   | no      | id del último elemento de la página anterior (UUIDv7, ordenable). |
 
 - **Respuestas:** `200 { items: [...], nextCursor }`. Cada item: `id`, `type` (`LOGIN`, `LOGOUT`, `REFRESH_FAILED`, `LOGIN_FAILED`, `PASSWORD_RESET`), `provider`, `method`, `ip`, `userAgent`, `createdAt`. `400` query inválida. `401` sin sesión.
 
@@ -331,8 +335,24 @@ curl -s "$AUTH/me/login-events?limit=2" -b "knx_sid=$SID"
 ```json
 {
   "items": [
-    { "id": "0195f4a0-1111-7aaa-8bbb-000000000002", "type": "LOGIN", "provider": "local", "method": "local", "ip": "203.0.113.10", "userAgent": "Mozilla/5.0", "createdAt": "2026-12-12T14:03:11.512Z" },
-    { "id": "0195f49f-2222-7aaa-8bbb-000000000001", "type": "LOGOUT", "provider": "local", "method": "local", "ip": "203.0.113.10", "userAgent": "Mozilla/5.0", "createdAt": "2026-12-11T20:41:02.004Z" }
+    {
+      "id": "0195f4a0-1111-7aaa-8bbb-000000000002",
+      "type": "LOGIN",
+      "provider": "local",
+      "method": "local",
+      "ip": "203.0.113.10",
+      "userAgent": "Mozilla/5.0",
+      "createdAt": "2026-12-12T14:03:11.512Z"
+    },
+    {
+      "id": "0195f49f-2222-7aaa-8bbb-000000000001",
+      "type": "LOGOUT",
+      "provider": "local",
+      "method": "local",
+      "ip": "203.0.113.10",
+      "userAgent": "Mozilla/5.0",
+      "createdAt": "2026-12-11T20:41:02.004Z"
+    }
   ],
   "nextCursor": "0195f49f-2222-7aaa-8bbb-000000000001"
 }
@@ -365,7 +385,20 @@ curl -s -o /dev/null -w '%{http_code}\n' "$AUTH/health/ready"
 ```
 
 ```json
-{ "status": "ok", "info": { "postgres": { "status": "up" }, "redis": { "status": "up" }, "oidc:keycloak": { "status": "up" } }, "error": {}, "details": { "postgres": { "status": "up" }, "redis": { "status": "up" }, "oidc:keycloak": { "status": "up" } } }
+{
+  "status": "ok",
+  "info": {
+    "postgres": { "status": "up" },
+    "redis": { "status": "up" },
+    "oidc:keycloak": { "status": "up" }
+  },
+  "error": {},
+  "details": {
+    "postgres": { "status": "up" },
+    "redis": { "status": "up" },
+    "oidc:keycloak": { "status": "up" }
+  }
+}
 ```
 
 ---
@@ -380,12 +413,12 @@ Errores comunes de todos los endpoints `internal/*`: `401` (`API key requerida` 
 
 - **Query:**
 
-| Query | Tipo | Req. | Validación |
-|---|---|---|---|
-| `q` | string | no | 1–100 (búsqueda por email/username/nombre). |
-| `status` | enum | no | `ACTIVE` \| `DISABLED`. |
-| `limit` | number | no (20) | 1–100. |
-| `cursor` | UUID | no | id de la última fila de la página anterior. |
+| Query    | Tipo   | Req.    | Validación                                  |
+| -------- | ------ | ------- | ------------------------------------------- |
+| `q`      | string | no      | 1–100 (búsqueda por email/username/nombre). |
+| `status` | enum   | no      | `ACTIVE` \| `DISABLED`.                     |
+| `limit`  | number | no (20) | 1–100.                                      |
+| `cursor` | UUID   | no      | id de la última fila de la página anterior. |
 
 - **Respuestas:** `200 { items: UserSummary[], nextCursor }`. `UserSummary`: `id`, `email`, `username`, `displayName`, `status`, `lockedUntil`, `createdAt`, `providers` (ids de proveedor), `roles` (`{id,name}`).
 
@@ -396,7 +429,17 @@ curl -s "$AUTH/internal/users?status=ACTIVE&limit=2" -H "X-Api-Key: $API_KEY"
 ```json
 {
   "items": [
-    { "id": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d", "email": "ana.perez@example.test", "username": "ana.perez", "displayName": "Ana Pérez", "status": "ACTIVE", "lockedUntil": null, "createdAt": "2026-11-02T13:10:44.120Z", "providers": ["local"], "roles": [{ "id": "0195e100-0000-7000-8000-000000000010", "name": "crm-vendedor" }] }
+    {
+      "id": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d",
+      "email": "ana.perez@example.test",
+      "username": "ana.perez",
+      "displayName": "Ana Pérez",
+      "status": "ACTIVE",
+      "lockedUntil": null,
+      "createdAt": "2026-11-02T13:10:44.120Z",
+      "providers": ["local"],
+      "roles": [{ "id": "0195e100-0000-7000-8000-000000000010", "name": "crm-vendedor" }]
+    }
   ],
   "nextCursor": null
 }
@@ -413,10 +456,21 @@ curl -s "$AUTH/internal/users/0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d" -H "X-Api-Ke
 
 ```json
 {
-  "id": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d", "email": "ana.perez@example.test", "username": "ana.perez", "displayName": "Ana Pérez", "status": "ACTIVE", "lockedUntil": null, "createdAt": "2026-11-02T13:10:44.120Z", "providers": ["local"],
+  "id": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d",
+  "email": "ana.perez@example.test",
+  "username": "ana.perez",
+  "displayName": "Ana Pérez",
+  "status": "ACTIVE",
+  "lockedUntil": null,
+  "createdAt": "2026-11-02T13:10:44.120Z",
+  "providers": ["local"],
   "roles": [{ "id": "0195e100-0000-7000-8000-000000000010", "name": "crm-vendedor" }],
-  "avatarUrl": null, "failedAttempts": 0, "hasPassword": true, "updatedAt": "2026-12-01T09:00:00.000Z",
-  "identities": [], "permissions": ["crm:contacts.read", "crm:contacts.write"]
+  "avatarUrl": null,
+  "failedAttempts": 0,
+  "hasPassword": true,
+  "updatedAt": "2026-12-01T09:00:00.000Z",
+  "identities": [],
+  "permissions": ["crm:contacts.read", "crm:contacts.write"]
 }
 ```
 
@@ -424,15 +478,15 @@ curl -s "$AUTH/internal/users/0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d" -H "X-Api-Ke
 
 - **Body (JSON):**
 
-| Campo | Tipo | Req. | Validación |
-|---|---|---|---|
-| `email` | string | condicional | email válido ≤ 254. Requerido si `invite: true`. |
-| `username` | string | condicional | 3–64, `[A-Za-z0-9._-]`. Requerido si no hay `email`. |
-| `displayName` | string | no | 1–128, se recorta. |
-| `password` | string | condicional | 1–256 en DTO; debe cumplir la política. **No** junto con `invite`. |
-| `invite` | boolean | no (false) | Si `true`, genera contraseña aleatoria inutilizable y envía enlace de un solo uso. |
-| `roleIds` | UUID[] | no | ≤ 50 elementos. |
-| `provider` | string | no | ≤ 32 (proveedor local destino). |
+| Campo         | Tipo    | Req.        | Validación                                                                         |
+| ------------- | ------- | ----------- | ---------------------------------------------------------------------------------- |
+| `email`       | string  | condicional | email válido ≤ 254. Requerido si `invite: true`.                                   |
+| `username`    | string  | condicional | 3–64, `[A-Za-z0-9._-]`. Requerido si no hay `email`.                               |
+| `displayName` | string  | no          | 1–128, se recorta.                                                                 |
+| `password`    | string  | condicional | 1–256 en DTO; debe cumplir la política. **No** junto con `invite`.                 |
+| `invite`      | boolean | no (false)  | Si `true`, genera contraseña aleatoria inutilizable y envía enlace de un solo uso. |
+| `roleIds`     | UUID[]  | no          | ≤ 50 elementos.                                                                    |
+| `provider`    | string  | no          | ≤ 32 (proveedor local destino).                                                    |
 
 - **Reglas (`refine`):** se requiere `email` o `username`; `password` **xor** `invite: true`; la invitación requiere `email`.
 - **Respuestas:** `201 { user: UserSummary, invitation: { sent: boolean, expiresAt: string } | null }`.
@@ -449,7 +503,17 @@ curl -s -X POST "$AUTH/internal/users" \
 
 ```json
 {
-  "user": { "id": "0195f600-0000-7000-8000-00000000000a", "email": "nuevo.usuario@example.test", "username": null, "displayName": "Nuevo Usuario", "status": "ACTIVE", "lockedUntil": null, "createdAt": "2026-12-12T15:00:00.000Z", "providers": [], "roles": [{ "id": "0195e100-0000-7000-8000-000000000010", "name": "crm-vendedor" }] },
+  "user": {
+    "id": "0195f600-0000-7000-8000-00000000000a",
+    "email": "nuevo.usuario@example.test",
+    "username": null,
+    "displayName": "Nuevo Usuario",
+    "status": "ACTIVE",
+    "lockedUntil": null,
+    "createdAt": "2026-12-12T15:00:00.000Z",
+    "providers": [],
+    "roles": [{ "id": "0195e100-0000-7000-8000-000000000010", "name": "crm-vendedor" }]
+  },
   "invitation": { "sent": true, "expiresAt": "2026-12-12T15:30:00.000Z" }
 }
 ```
@@ -468,7 +532,23 @@ curl -s -X PATCH "$AUTH/internal/users/0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d" \
 ```
 
 ```json
-{ "id": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d", "email": "ana.perez@example.test", "username": "ana.perez", "displayName": "Ana P. Rodríguez", "status": "ACTIVE", "providers": ["local"], "roles": [], "permissions": [], "identities": [], "hasPassword": true, "failedAttempts": 0, "lockedUntil": null, "createdAt": "2026-11-02T13:10:44.120Z", "updatedAt": "2026-12-12T15:05:00.000Z", "avatarUrl": null }
+{
+  "id": "0195f3c2-8a1e-7d4b-9c2a-5e6f7a8b9c0d",
+  "email": "ana.perez@example.test",
+  "username": "ana.perez",
+  "displayName": "Ana P. Rodríguez",
+  "status": "ACTIVE",
+  "providers": ["local"],
+  "roles": [],
+  "permissions": [],
+  "identities": [],
+  "hasPassword": true,
+  "failedAttempts": 0,
+  "lockedUntil": null,
+  "createdAt": "2026-11-02T13:10:44.120Z",
+  "updatedAt": "2026-12-12T15:05:00.000Z",
+  "avatarUrl": null
+}
 ```
 
 ### 18. POST /api/auth/v1/internal/users/:id/enable
@@ -512,10 +592,10 @@ HTTP/1.1 204 No Content
 
 - **Body (opcional):**
 
-| Campo | Tipo | Req. | Validación |
-|---|---|---|---|
+| Campo            | Tipo    | Req.      | Validación                            |
+| ---------------- | ------- | --------- | ------------------------------------- |
 | `revokeSessions` | boolean | no (true) | Revoca sesiones tras emitir el token. |
-| `provider` | string | no | ≤ 32. |
+| `provider`       | string  | no        | ≤ 32.                                 |
 
 - **Efecto:** emite token de reset de un solo uso (TTL `RESET_TOKEN_TTL_MINUTES`, guardado como SHA-256) y lo entrega por el `Notifier`.
 - **Respuestas:** `200 { expiresAt, sessionsRevoked }` (`sessionsRevoked` es `null` con `jwt`).
@@ -587,15 +667,15 @@ HTTP/1.1 204 No Content
 
 - **Query:**
 
-| Query | Tipo | Req. | Validación |
-|---|---|---|---|
-| `subject` | string | no | ≤ 128. Id interno del usuario o identificador externo. |
-| `type` | enum | no | `LOGIN`, `LOGOUT`, `REFRESH_FAILED`, `LOGIN_FAILED`, `PASSWORD_RESET`. |
-| `provider` | string | no | ≤ 32. |
-| `from` | fecha | no | ISO 8601 (`z.coerce.date`). |
-| `to` | fecha | no | ISO 8601. |
-| `limit` | number | no (50) | 1–200. |
-| `cursor` | UUID | no | Cursor de página. |
+| Query      | Tipo   | Req.    | Validación                                                             |
+| ---------- | ------ | ------- | ---------------------------------------------------------------------- |
+| `subject`  | string | no      | ≤ 128. Id interno del usuario o identificador externo.                 |
+| `type`     | enum   | no      | `LOGIN`, `LOGOUT`, `REFRESH_FAILED`, `LOGIN_FAILED`, `PASSWORD_RESET`. |
+| `provider` | string | no      | ≤ 32.                                                                  |
+| `from`     | fecha  | no      | ISO 8601 (`z.coerce.date`).                                            |
+| `to`       | fecha  | no      | ISO 8601.                                                              |
+| `limit`    | number | no (50) | 1–200.                                                                 |
+| `cursor`   | UUID   | no      | Cursor de página.                                                      |
 
 - **Respuesta:** `200 { items, nextCursor }`. Cada item: `id`, `subject`, `type`, `provider`, `method`, `ip`, `userAgent`, `requestId`, `createdAt`.
 
@@ -604,7 +684,22 @@ curl -s "$AUTH/internal/login-events?type=LOGIN_FAILED&limit=5&from=2026-12-01T0
 ```
 
 ```json
-{ "items": [ { "id": "0195f800-0000-7000-8000-0000000000c1", "subject": "anonymous", "type": "LOGIN_FAILED", "provider": "local", "method": "local", "ip": "203.0.113.44", "userAgent": "curl/8.5.0", "requestId": "req-9f2c1a7e", "createdAt": "2026-12-10T08:12:00.100Z" } ], "nextCursor": null }
+{
+  "items": [
+    {
+      "id": "0195f800-0000-7000-8000-0000000000c1",
+      "subject": "anonymous",
+      "type": "LOGIN_FAILED",
+      "provider": "local",
+      "method": "local",
+      "ip": "203.0.113.44",
+      "userAgent": "curl/8.5.0",
+      "requestId": "req-9f2c1a7e",
+      "createdAt": "2026-12-10T08:12:00.100Z"
+    }
+  ],
+  "nextCursor": null
+}
 ```
 
 ### 27. GET /api/auth/v1/internal/roles
@@ -616,7 +711,25 @@ curl -s "$AUTH/internal/roles" -H "X-Api-Key: $API_KEY"
 ```
 
 ```json
-{ "items": [ { "id": "0195e100-0000-7000-8000-000000000010", "name": "crm-vendedor", "description": "Vendedor CRM", "createdAt": "2026-10-01T10:00:00.000Z", "userCount": 4, "permissions": [ { "id": "0195e200-0000-7000-8000-000000000020", "name": "crm:contacts.read", "description": null, "createdAt": "2026-10-01T10:00:00.000Z" } ] } ] }
+{
+  "items": [
+    {
+      "id": "0195e100-0000-7000-8000-000000000010",
+      "name": "crm-vendedor",
+      "description": "Vendedor CRM",
+      "createdAt": "2026-10-01T10:00:00.000Z",
+      "userCount": 4,
+      "permissions": [
+        {
+          "id": "0195e200-0000-7000-8000-000000000020",
+          "name": "crm:contacts.read",
+          "description": null,
+          "createdAt": "2026-10-01T10:00:00.000Z"
+        }
+      ]
+    }
+  ]
+}
 ```
 
 ### 28. GET /api/auth/v1/internal/roles/:id
@@ -628,18 +741,25 @@ curl -s "$AUTH/internal/roles/0195e100-0000-7000-8000-000000000010" -H "X-Api-Ke
 ```
 
 ```json
-{ "id": "0195e100-0000-7000-8000-000000000010", "name": "crm-vendedor", "description": "Vendedor CRM", "createdAt": "2026-10-01T10:00:00.000Z", "userCount": 4, "permissions": [] }
+{
+  "id": "0195e100-0000-7000-8000-000000000010",
+  "name": "crm-vendedor",
+  "description": "Vendedor CRM",
+  "createdAt": "2026-10-01T10:00:00.000Z",
+  "userCount": 4,
+  "permissions": []
+}
 ```
 
 ### 29. POST /api/auth/v1/internal/roles
 
 - **Body:**
 
-| Campo | Tipo | Req. | Validación |
-|---|---|---|---|
-| `name` | string | sí | 2–64, `^[A-Za-z0-9][A-Za-z0-9._-]*$`. Único. |
-| `description` | string | no | 1–256. |
-| `permissionIds` | UUID[] | no (`[]`) | ≤ 500. |
+| Campo           | Tipo   | Req.      | Validación                                   |
+| --------------- | ------ | --------- | -------------------------------------------- |
+| `name`          | string | sí        | 2–64, `^[A-Za-z0-9][A-Za-z0-9._-]*$`. Único. |
+| `description`   | string | no        | 1–256.                                       |
+| `permissionIds` | UUID[] | no (`[]`) | ≤ 500.                                       |
 
 - **Respuestas:** `201 Role`. `409` `name: valor duplicado`. `422` permiso inexistente.
 
@@ -649,7 +769,21 @@ curl -s -X POST "$AUTH/internal/roles" -H "X-Api-Key: $API_KEY" -H 'Content-Type
 ```
 
 ```json
-{ "id": "0195e100-0000-7000-8000-000000000011", "name": "crm-supervisor", "description": "Supervisa pipelines", "createdAt": "2026-12-12T15:10:00.000Z", "userCount": 0, "permissions": [ { "id": "0195e200-0000-7000-8000-000000000020", "name": "crm:contacts.read", "description": null, "createdAt": "2026-10-01T10:00:00.000Z" } ] }
+{
+  "id": "0195e100-0000-7000-8000-000000000011",
+  "name": "crm-supervisor",
+  "description": "Supervisa pipelines",
+  "createdAt": "2026-12-12T15:10:00.000Z",
+  "userCount": 0,
+  "permissions": [
+    {
+      "id": "0195e200-0000-7000-8000-000000000020",
+      "name": "crm:contacts.read",
+      "description": null,
+      "createdAt": "2026-10-01T10:00:00.000Z"
+    }
+  ]
+}
 ```
 
 ### 30. PATCH /api/auth/v1/internal/roles/:id
@@ -663,7 +797,14 @@ curl -s -X PATCH "$AUTH/internal/roles/0195e100-0000-7000-8000-000000000011" -H 
 ```
 
 ```json
-{ "id": "0195e100-0000-7000-8000-000000000011", "name": "crm-supervisor", "description": null, "createdAt": "2026-12-12T15:10:00.000Z", "userCount": 0, "permissions": [] }
+{
+  "id": "0195e100-0000-7000-8000-000000000011",
+  "name": "crm-supervisor",
+  "description": null,
+  "createdAt": "2026-12-12T15:10:00.000Z",
+  "userCount": 0,
+  "permissions": []
+}
 ```
 
 ### 31. DELETE /api/auth/v1/internal/roles/:id
@@ -692,7 +833,27 @@ curl -s -X PUT "$AUTH/internal/roles/0195e100-0000-7000-8000-000000000010/permis
 ```
 
 ```json
-{ "id": "0195e100-0000-7000-8000-000000000010", "name": "crm-vendedor", "description": "Vendedor CRM", "createdAt": "2026-10-01T10:00:00.000Z", "userCount": 4, "permissions": [ { "id": "0195e200-0000-7000-8000-000000000020", "name": "crm:contacts.read", "description": null, "createdAt": "2026-10-01T10:00:00.000Z" }, { "id": "0195e200-0000-7000-8000-000000000021", "name": "crm:contacts.write", "description": null, "createdAt": "2026-10-01T10:00:00.000Z" } ] }
+{
+  "id": "0195e100-0000-7000-8000-000000000010",
+  "name": "crm-vendedor",
+  "description": "Vendedor CRM",
+  "createdAt": "2026-10-01T10:00:00.000Z",
+  "userCount": 4,
+  "permissions": [
+    {
+      "id": "0195e200-0000-7000-8000-000000000020",
+      "name": "crm:contacts.read",
+      "description": null,
+      "createdAt": "2026-10-01T10:00:00.000Z"
+    },
+    {
+      "id": "0195e200-0000-7000-8000-000000000021",
+      "name": "crm:contacts.write",
+      "description": null,
+      "createdAt": "2026-10-01T10:00:00.000Z"
+    }
+  ]
+}
 ```
 
 ### 33. PUT /api/auth/v1/internal/roles/:id/permissions/:permissionId
@@ -728,7 +889,16 @@ curl -s "$AUTH/internal/permissions" -H "X-Api-Key: $API_KEY"
 ```
 
 ```json
-{ "items": [ { "id": "0195e200-0000-7000-8000-000000000020", "name": "crm:contacts.read", "description": null, "createdAt": "2026-10-01T10:00:00.000Z" } ] }
+{
+  "items": [
+    {
+      "id": "0195e200-0000-7000-8000-000000000020",
+      "name": "crm:contacts.read",
+      "description": null,
+      "createdAt": "2026-10-01T10:00:00.000Z"
+    }
+  ]
+}
 ```
 
 ### 36. POST /api/auth/v1/internal/permissions
@@ -742,7 +912,12 @@ curl -s -X POST "$AUTH/internal/permissions" -H "X-Api-Key: $API_KEY" -H 'Conten
 ```
 
 ```json
-{ "id": "0195e200-0000-7000-8000-000000000030", "name": "crm:pipelines.write", "description": "Editar pipelines", "createdAt": "2026-12-12T15:15:00.000Z" }
+{
+  "id": "0195e200-0000-7000-8000-000000000030",
+  "name": "crm:pipelines.write",
+  "description": "Editar pipelines",
+  "createdAt": "2026-12-12T15:15:00.000Z"
+}
 ```
 
 ### 37. PATCH /api/auth/v1/internal/permissions/:id
@@ -756,7 +931,12 @@ curl -s -X PATCH "$AUTH/internal/permissions/0195e200-0000-7000-8000-00000000003
 ```
 
 ```json
-{ "id": "0195e200-0000-7000-8000-000000000030", "name": "crm:pipelines.write", "description": "Editar pipelines y etapas", "createdAt": "2026-12-12T15:15:00.000Z" }
+{
+  "id": "0195e200-0000-7000-8000-000000000030",
+  "name": "crm:pipelines.write",
+  "description": "Editar pipelines y etapas",
+  "createdAt": "2026-12-12T15:15:00.000Z"
+}
 ```
 
 ### 38. DELETE /api/auth/v1/internal/permissions/:id
