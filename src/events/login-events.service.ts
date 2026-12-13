@@ -5,6 +5,8 @@ export interface RequestMeta {
   ip?: string | undefined;
   userAgent?: string | undefined;
   requestId?: string | undefined;
+  /** Id de dispositivo de la cookie `knx_did` (no se persiste en login_event). */
+  deviceId?: string | undefined;
 }
 
 /** Auditoría append-only. Escritura no bloqueante: si falla la base se registra y el login sigue. */
@@ -14,9 +16,10 @@ export class LoginEventsService {
 
   constructor(private readonly repo: AuthRepository) {}
 
-  record(event: LoginEventInput): void {
+  record(event: LoginEventInput & Pick<RequestMeta, 'deviceId'>): void {
+    const { deviceId: _deviceId, ...rest } = event;
     const safe: LoginEventInput = {
-      ...event,
+      ...rest,
       userAgent: event.userAgent?.slice(0, 512),
     };
     try {

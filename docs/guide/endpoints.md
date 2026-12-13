@@ -137,6 +137,8 @@ curl -i -b 'knx_login=<sealed-state>' \
 
 ### 4. POST /api/auth/v1/login/local
 
+> Efectos laterales (también en el callback OIDC): si no existe, setea la cookie `knx_did` (id de dispositivo) y, con `NOTIFIER=content`, informa el login a content (`device-seen`, best-effort). Ver implementacion.md §2.7.
+
 - **Auth:** pública (no hay sesión previa; sí se rota el `sid` anterior si llega cookie).
 - **Permiso:** ninguno.
 - **CSRF:** no aplica (no hay sesión). Protección: cookie `SameSite=Lax` y rate limit de login.
@@ -199,6 +201,8 @@ curl -i -X POST "$AUTH/password/forgot" \
 ```
 
 ### 6. POST /api/auth/v1/password/reset
+
+> Con `NOTIFIER=content`, tras el cambio dispara el evento `security.password-changed` hacia content (best-effort).
 
 - **Auth:** pública (el token de un solo uso es la credencial). **Rate limit:** ruta `password`.
 - **Body:**
