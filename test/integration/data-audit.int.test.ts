@@ -51,29 +51,32 @@ describe.skipIf(!enabled)('auditPrisma contra Prisma 7 y Postgres reales', () =>
     ...extra,
   });
 
+  // Las operaciones de modelo de Prisma son perezosas: hay que esperarlas DENTRO del contexto (como hace un handler
+  // de Nest bajo el interceptor); devolver la PrismaPromise sin esperar la ejecutaría fuera del AsyncLocalStorage.
+  const inCtx = <T>(context: AuditContext, work: () => Promise<T>): Promise<T> =>
+    runWithAuditContext(context, async () => await work());
+
   const log = (table: string, recordId: string): Promise<LogRow[]> =>
     prisma.$queryRawUnsafe<LogRow[]>(
       `SELECT seq::text, operation, aud_version, changed_columns, old_data, new_data, actor, reason,
               trace_id, ip, user_agent, source, tx_id::text
-         FROM data_audit_log WHERE table_name = $1 AND record_id = $2 ORDER BY seq`,
+         FROM data_audit_log l WHERE table_name = $1 AND record_id = $2 ORDER BY l.seq`,
       table,
       recordId,
     );
 
   it('create, update y delete dejan actor, motivo, traza, IP y user-agent en data_audit_log', async () => {
     const email = `a-${tag}@example.test`;
-    const user = await runWithAuditContext(ctx(), () =>
+    const user = await inCtx(ctx(), () =>
       prisma.user.create({
         data: { email, username: `a${tag}`, passwordHash: 'argon2id$super-secreto' },
       }),
     );
-    await runWithAuditContext(
-      ctx({ actor: `user:${tag}-editor`, reason: 'corrección de nombre' }),
-      () => prisma.user.update({ where: { id: user.id }, data: { displayName: 'Ana' } }),
+    await inCtx(ctx({ actor: `user:${tag}-editor`, reason: 'corrección de nombre' }), () =>
+      prisma.user.update({ where: { id: user.id }, data: { displayName: 'Ana' } }),
     );
-    await runWithAuditContext(
-      ctx({ actor: `service:admin-bff`, reason: 'baja', source: 'm2m' }),
-      () => prisma.user.delete({ where: { id: user.id } }),
+    await inCtx(ctx({ actor: `service:admin-bff`, reason: 'baja', source: 'm2m' }), () =>
+      prisma.user.delete({ where: { id: user.id } }),
     );
 
     const rows = await log('user', user.id);
@@ -102,7 +105,7 @@ describe.skipIf(!enabled)('auditPrisma contra Prisma 7 y Postgres reales', () =>
 
   it('$transaction interactivo: todas las filas comparten transacción, actor y traza; el rollback no deja nada', async () => {
     const roleName = `rol-${tag}`;
-    const created = await runWithAuditContext(ctx({ traceId: `trace-${tag}-tx` }), () =>
+    const created = await inCtx(ctx({ traceId: `trace-${tag}-tx` }), () =>
       prisma.$transaction(async (tx) => {
         const role = await tx.role.create({ data: { name: roleName } });
         const permission = await tx.permission.create({ data: { name: `crm:${tag}.read` } });
@@ -126,7 +129,7 @@ describe.skipIf(!enabled)('auditPrisma contra Prisma 7 y Postgres reales', () =>
 
     const rolledBack = `rol-rb-${tag}`;
     await expect(
-      runWithAuditContext(ctx(), () =>
+      inCtx(ctx(), () =>
         prisma.$transaction(async (tx) => {
           await tx.role.create({ data: { name: rolledBack } });
           throw new Error('rollback a propósito');
@@ -140,7 +143,7 @@ describe.skipIf(!enabled)('auditPrisma contra Prisma 7 y Postgres reales', () =>
     expect(leftovers[0]?.n).toBe(0);
 
     // Limpieza: el borrado también queda auditado.
-    await runWithAuditContext(ctx({ reason: 'limpieza' }), () =>
+    await inCtx(ctx({ reason: 'limpieza' }), () =>
       prisma.$transaction(async (tx) => {
         await tx.role.delete({ where: { id: created.role.id } });
         await tx.permission.delete({ where: { id: created.permission.id } });
@@ -150,7 +153,7 @@ describe.skipIf(!enabled)('auditPrisma contra Prisma 7 y Postgres reales', () =>
   });
 
   it('$transaction por lote ([...]) también lleva el contexto', async () => {
-    const [first, second] = await runWithAuditContext(ctx({ traceId: `trace-${tag}-batch` }), () =>
+    const [first, second] = await inCtx(ctx({ traceId: `trace-${tag}-batch` }), () =>
       prisma.$transaction([
         prisma.role.create({ data: { name: `lote-a-${tag}` } }),
         prisma.role.create({ data: { name: `lote-b-${tag}` } }),
@@ -174,7 +177,7 @@ describe.skipIf(!enabled)('auditPrisma contra Prisma 7 y Postgres reales', () =>
     expect(await log('user', user.id)).toHaveLength(1);
 
     // Con actor explícito sí queda registrado.
-    await runWithAuditContext(ctx({ reason: 'desbloqueo' }), () =>
+    await inCtx(ctx({ reason: 'desbloqueo' }), () =>
       prisma.user.update({ where: { id: user.id }, data: { failedAttempts: 0 } }),
     );
     const rows = await log('user', user.id);
@@ -182,7 +185,7 @@ describe.skipIf(!enabled)('auditPrisma contra Prisma 7 y Postgres reales', () =>
     expect(rows[1]?.aud_version).toBe(2);
 
     // Un no-op (mismos valores) tampoco genera versión.
-    await runWithAuditContext(ctx(), () =>
+    await inCtx(ctx(), () =>
       prisma.user.update({ where: { id: user.id }, data: { failedAttempts: 0 } }),
     );
     expect(await log('user', user.id)).toHaveLength(2);
@@ -201,7 +204,7 @@ describe.skipIf(!enabled)('auditPrisma contra Prisma 7 y Postgres reales', () =>
   });
 
   it('el borrado en cascada de un usuario audita también sus identidades', async () => {
-    const user = await runWithAuditContext(ctx(), () =>
+    const user = await inCtx(ctx(), () =>
       prisma.user.create({
         data: {
           email: `c-${tag}@example.test`,
@@ -211,7 +214,7 @@ describe.skipIf(!enabled)('auditPrisma contra Prisma 7 y Postgres reales', () =>
       }),
     );
     const identityId = user.identities[0]?.id as string;
-    await runWithAuditContext(ctx({ actor: `service:admin-bff` }), () =>
+    await inCtx(ctx({ actor: `service:admin-bff` }), () =>
       prisma.user.delete({ where: { id: user.id } }),
     );
     const rows = await log('user_identity', identityId);
@@ -222,7 +225,7 @@ describe.skipIf(!enabled)('auditPrisma contra Prisma 7 y Postgres reales', () =>
   it('el outbox de eventos guarda el evento (también dentro de la transacción auditada) y el despachador lo entrega', async () => {
     const sink = new OutboxAuditEventSink(prisma);
     const eventId = randomUUID();
-    await runWithAuditContext(ctx(), () =>
+    await inCtx(ctx(), () =>
       prisma.$transaction(async (tx) => {
         await tx.role.create({ data: { name: `outbox-${tag}` } });
         await sink.emit({
