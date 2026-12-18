@@ -206,7 +206,7 @@ AUTH_LOCAL_RESET_TOKEN_TTL_MINUTES=30
 | `SEED_ADMIN_EMAIL`    | sí (para el seed) | Email del usuario administrador de desarrollo.                   |
 | `SEED_ADMIN_PASSWORD` | sí (para el seed) | Contraseña inicial. Usar una de desarrollo; nunca en producción. |
 
-El seed crea los roles de ejemplo `platform-admin` (con `platform:admin` y, explícitos, `admin:audit.verify` y `admin:data-audit.read`), `admin-auditor` (`admin:audit.read`, `admin:audit.verify` y `admin:data-audit.read`: consulta y verifica la auditoría sin ser administrador total), `content-manager` (permisos `content:*` incluidos `broadcasts`, `announcements` y `events` `.read|.write`), `crm-manager` y `crm-viewer`. El seed (`src/cli/seed.ts`) **se niega** con `NODE_ENV=production`. Requiere `DATABASE_URL`.
+El seed crea los roles de ejemplo `platform-admin` (con `platform:admin` y, explícitos, `admin:audit.verify` y `admin:data-audit.read`), `admin-auditor` (`admin:audit.read`, `admin:audit.verify` y `admin:data-audit.read`: consulta y verifica la auditoría sin ser administrador total), `content-manager` (permisos `content:*` incluidos `broadcasts`, `announcements`, `events` y `rules` `.read|.write`; `content:rules.read|write` habilitan el motor de reglas de notificación de content-web: reglas, vista previa, prueba y ejecuciones), `crm-manager` y `crm-viewer`. El seed (`src/cli/seed.ts`) **se niega** con `NODE_ENV=production`. Requiere `DATABASE_URL`.
 
 ## 8. Adaptadores y puntos de extensión
 

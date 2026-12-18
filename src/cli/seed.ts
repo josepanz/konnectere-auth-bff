@@ -22,6 +22,9 @@ const ROLES: Record<string, string[]> = {
     'content:announcements.write',
     'content:events.read',
     'content:events.write',
+    // Motor de reglas de notificación: reglas, vista previa, prueba y ejecuciones.
+    'content:rules.read',
+    'content:rules.write',
   ],
   'crm-manager': [
     'crm:contacts.read',
