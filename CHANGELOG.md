@@ -1,3 +1,9 @@
+## [1.7.0-next.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.6.0...v1.7.0-next.1) (2026-12-18)
+
+### Features
+
+* **seed:** permisos content:rules.read y content:rules.write en content-manager ([f9f3b9b](https://github.com/josepanz/konnectere-auth-bff/commit/f9f3b9b73a287c302d8bc28975077216a0452b03))
+
 ## [1.7.0-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.6.0...v1.7.0-beta.1) (2026-12-17)
 
 ### Features
