@@ -1,3 +1,9 @@
+## [1.7.1-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.7.0...v1.7.1-beta.1) (2026-12-18)
+
+### Bug Fixes
+
+* **docker:** invalidar a diario la capa apk upgrade con OS_PATCH_EPOCH ([56c1039](https://github.com/josepanz/konnectere-auth-bff/commit/56c103944e2375922f31c9bece1402d2f3f9bf9f))
+
 ## [1.7.0](https://github.com/josepanz/konnectere-auth-bff/compare/v1.6.0...v1.7.0) (2026-12-18)
 
 ### Features
