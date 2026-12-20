@@ -288,12 +288,13 @@ El seed crea los roles de ejemplo `platform-admin` (con `platform:admin` y, expl
 
 ## 9. Build args de la imagen
 
-| Build arg      | Default   | Descripción                                                |
-| -------------- | --------- | ---------------------------------------------------------- |
-| `NODE_VERSION` | `24`      | Imagen base Node.                                          |
-| `PNPM_VERSION` | `12.29.0` | pnpm del build.                                            |
-| `MODULE_ID`    | `auth`    | Usado por el `HEALTHCHECK` (`/api/<MODULE_ID>/v1/health`). |
-| `WITH_FCM`     | `false`   | Sin dependencias opcionales en este BFF: no tiene efecto.  |
+| Build arg      | Default   | Descripción                                                                                                                                                                           |
+| -------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_VERSION` | `24`      | Imagen base Node.                                                                                                                                                                     |
+| `PNPM_VERSION` | `12.29.0` | pnpm del build.                                                                                                                                                                       |
+| `MODULE_ID`    | `auth`    | Usado por el `HEALTHCHECK` (`/api/<MODULE_ID>/v1/health`).                                                                                                                            |
+| `WITH_FCM`     | `false`   | Instala las dependencias opcionales (hoy solo las de OpenTelemetry).                                                                                                                  |
+| `WITH_OTEL`    | `false`   | Incluye `@opentelemetry/*` para poder arrancar con `OTEL_ENABLED=true` ([observabilidad](https://github.com/josepanz/konnectere-platform/blob/develop/docs/guide/observabilidad.md)). |
 
 Token para dependencias privadas (`@josepanz/*` en GitHub Packages): `NPM_TOKEN` como secret de build (ver `implementacion.md`). No va en la imagen.
 
