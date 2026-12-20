@@ -80,6 +80,45 @@ read -rs KEY && printf '%s' "$KEY" | sha256sum | cut -d' ' -f1 && unset KEY
 
 El consumidor (por ejemplo `konnectere-admin-bff`) configura la clave en claro en su `AUTH_SERVICE_API_KEY` (mínimo 8 caracteres).
 
+### 5.1 Refresh del token de sesión para el BFF proxy (`session-token`)
+
+Un BFF proxy de bff-kit (`ProxyModule`, guía `bff-proxy.md` de konnectere-platform §4) en modo `PROXY_AUTH_MODE=session-token`
+reenvía al core el access token del IdP guardado en la sesión. auth-bff es el **único escritor** de la sesión y el único que
+conoce el secreto del IdP, así que el proxy le pide el token por M2M:
+
+```
+POST /api/auth/v1/internal/session/refresh        # PROXY_AUTH_BFF_URL del proxy
+X-Api-Key: <clave del proxy>                      # entrada propia en SERVICE_API_KEYS (p. ej. acme-bff:<sha256>)
+Content-Type: application/json
+{ "sid": "<valor de la cookie knx_sid>" }
+
+200 { "accessToken": "<token>", "accessTokenExpiresAt": <epoch ms> }   Cache-Control: no-store
+```
+
+| Caso                                                                    | Respuesta                                                                                                               |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Token vigente (le faltan más de `TOKEN_REFRESH_SKEW_SECONDS`)           | `200` con el token actual, sin llamar al IdP                                                                            |
+| Token vencido o por vencer, con refresh token                           | `200` con el token nuevo; refresca con la misma lógica (y deduplicación por sesión) que `/session` y persiste la sesión |
+| `sid` ausente, vacío, de menos de 16 caracteres o con propiedades extra | `400` (validación del body)                                                                                             |
+| Sesión inexistente o expirada                                           | `404`                                                                                                                   |
+| Sesión de proveedor `local` (no tiene token de IdP)                     | `400` con un mensaje claro                                                                                              |
+| Token vencido y la sesión no tiene refresh token                        | `401`                                                                                                                   |
+| El IdP rechaza el refresh                                               | `401` genérico (sin detalles del IdP); la sesión se destruye y se registra `REFRESH_FAILED`                             |
+| Sin `X-Api-Key` o clave inválida                                        | `401`                                                                                                                   |
+
+El proxy traduce `400/401/404` a un `401` para el usuario y `5xx`/timeout a `502`. Detalles:
+
+- **Sin CSRF ni cookie**: la ruta es `@ServiceToService()` (aplica `ServiceAuthGuard`); el `sid` viaja en el body, nunca como cookie.
+- **No desliza el vencimiento** de la sesión: la actividad del usuario la desliza el shell con `/session`, no un servicio.
+- **`SESSION_STRATEGY=jwt`**: el `sid` es el JWE de la cookie; auth-bff lo descifra y devuelve el token (refrescado si hacía
+  falta), pero **no puede persistirlo** porque la cookie es el estado y el navegador no participa de la llamada. El proxy cachea el
+  token en memoria por sesión hasta que vence; cuando vuelve a vencer, auth-bff vuelve a refrescar con el refresh token original
+  de la cookie (si el IdP rota refresh tokens y revoca el anterior, conviene `redis`). El navegador recibe el token nuevo en su
+  próximo `/session`.
+- **Rate limit**: como el resto de `/internal/*`, no aplica el rate limit por IP (`@SkipThrottle`); lo protegen la API key y la red
+  interna, y el proxy cachea por sesión.
+- **Auditoría**: cada llamada emite `SESSION_TOKEN_REFRESHED` con actor `service:<id>` (ver 10.2).
+
 ## 6. Proveedores de autenticación
 
 `AUTH_PROVIDERS` lista los **ids** habilitados (`[a-z][a-z0-9-]{0,31}`, separados por coma, sin duplicados). Cada id tiene su bloque `AUTH_<ID>_*` (id en mayúsculas, `-` se convierte en `_`).
@@ -151,6 +190,32 @@ Se activa cuando `PERMISSIONS_SOURCE` incluye `endpoint`. Requiere `ENDPOINT_URL
 | `ENDPOINT_RETRIES`     | int 0–3                                               | `1`           | Reintentos.                                                                              |
 | `ENDPOINT_TTL_SECONDS` | int ≥ 0                                               | `300`         | Cache dentro de la sesión.                                                               |
 | `ENDPOINT_ON_FAILURE`  | `deny` \| `fail_login`                                | `deny`        | `deny`: sin esos permisos (+ warn). `fail_login`: falla el login (sólo aplica al login). |
+
+### 6.4.1 Traductor global de permisos (`PERMISSIONS_MAP`)
+
+| Variable          | Tipo                        | Default | Req. | Descripción                                                                                                                                                                | Ejemplo                                              |
+| ----------------- | --------------------------- | ------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `PERMISSIONS_MAP` | JSON o ruta de archivo JSON | —       | no   | `PermissionMapper` de `@konnectere/contracts` (vía `permissionMapperFromEnv()` de bff-kit): `format`, `module`, `rules`, `roles`. Inválido o ilegible = falla el arranque. | `PERMISSIONS_MAP={"format":"colon","module":"acme"}` |
+
+Formatos entrantes: `native` (`<mod>:<res>.<acc>`), `colon` (`orders:read`), `dot` (`orders.read`) y `scope` (OAuth `orders.read`
+u `orders:read`); los tres últimos exigen `module`. `rules` (`from` texto o `/regex/flags`, `to` con `$1`; gana la primera) y
+`roles` (rol del IdP → permisos nativos). Lo que no se traduce a un permiso válido nunca se otorga (se loguea en `debug`).
+
+**Dónde se aplica**: solo a los permisos de **proveedores externos**, fuentes `claims` (con los roles de `ROLES_CLAIM_PATH` como
+entrada de `roles`) y `endpoint`. **Nunca** a la fuente `database` ni al proveedor `local` (sus permisos ya se guardan en formato
+nativo). Es global: aplica a todos los proveedores OIDC.
+
+**Orden** (fuente `endpoint`): primero `AUTH_<ID>_ENDPOINT_MAP` del proveedor (traducción explícita y específica), después
+`PERMISSIONS_MAP` sobre el resultado. Los permisos que ya son nativos (por ejemplo, la salida de `ENDPOINT_MAP`) pasan tal cual y
+además se suma lo que el mapper traduzca; el resto se traduce con el mapper o se descarta. Sin `PERMISSIONS_MAP` el comportamiento es
+el previo: solo quedan los permisos nativos.
+
+```env
+# IdP que emite `orders:read` y el rol `auditor`
+PERMISSIONS_MAP={"format":"colon","module":"acme","rules":[{"from":"/^legacy_(\\w+)$/","to":"acme:legacy.$1"}],"roles":{"auditor":["admin:audit.read"]}}
+# o en un archivo montado
+PERMISSIONS_MAP=/etc/auth-bff/permissions-map.json
+```
 
 ### 6.5 Ejemplos (sin credenciales reales)
 
@@ -266,21 +331,22 @@ Los endpoints `/internal/data-audit/*` son M2M: usan `SERVICE_API_KEYS` (la clav
 
 Se emiten por `SecurityAudit` (`src/audit/security-audit.service.ts`) al outbox; son best-effort (un fallo se loguea y nunca cambia la respuesta). Ningún evento lleva contraseñas, tokens ni correos: solo ids internos, proveedor y motivos.
 
-| Código                                          | Resultado | Cuándo                                                                                                                                                                                                                                      |
-| ----------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LOGIN_SUCCEEDED`                               | `success` | Login local u OIDC correcto                                                                                                                                                                                                                 |
-| `LOGIN_FAILED`                                  | `failure` | Credenciales inválidas, estado OIDC inválido, usuario deshabilitado o permisos no resueltos                                                                                                                                                 |
-| `LOGIN_LOCKED`                                  | `denied`  | `detail.phase=just-locked` (este intento agotó los reintentos) o `while-locked` (intento con la cuenta bloqueada)                                                                                                                           |
-| `LOGOUT`                                        | `success` | `POST /logout`                                                                                                                                                                                                                              |
-| `SESSION_EXPIRED`                               | `failure` | Falla del refresh de tokens OIDC (la sesión se destruye)                                                                                                                                                                                    |
-| `SESSION_REVOKED`                               | `success` | API interna: revocar sesiones, deshabilitar usuario o reset forzado con revocación (`detail.reason`, `detail.count`)                                                                                                                        |
-| `PASSWORD_RESET_REQUESTED`                      | `success` | `POST /password/forgot` de un usuario que existe (la respuesta HTTP sigue sin revelarlo) o reset forzado por admin                                                                                                                          |
-| `PASSWORD_RESET_COMPLETED` / `PASSWORD_CHANGED` | `success` | `POST /password/reset` aplicado                                                                                                                                                                                                             |
-| `IDENTITY_LINKED`                               | `success` | Vínculo por email verificado de una identidad OIDC a un usuario existente                                                                                                                                                                   |
-| `IDENTITY_UNLINKED`                             | `success` | `DELETE /internal/users/:id/identities/:identityId`                                                                                                                                                                                         |
-| `ROLE_ASSIGNED` / `ROLE_REVOKED`                | `success` | `PUT` / `DELETE /internal/users/:id/roles/:roleId` (`detail.role` = nombre del rol)                                                                                                                                                         |
-| `NEW_DEVICE`                                    | `success` | Login cuya cookie `knx_did` no existía (primer login visto desde ese navegador)                                                                                                                                                             |
-| `PERMISSION_DENIED`                             | `denied`  | Lo emite `PermissionsGuard` de bff-kit en los BFF que lo usan (crm-bff, content, admin-bff). Auth-bff no declara `@RequirePermissions` (su API interna es M2M), por lo que hoy no lo emite; si algún día lo usa, el sink ya está conectado. |
+| Código                                          | Resultado | Cuándo                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LOGIN_SUCCEEDED`                               | `success` | Login local u OIDC correcto                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `LOGIN_FAILED`                                  | `failure` | Credenciales inválidas, estado OIDC inválido, usuario deshabilitado o permisos no resueltos                                                                                                                                                                                                                                                                                                                                                    |
+| `LOGIN_LOCKED`                                  | `denied`  | `detail.phase=just-locked` (este intento agotó los reintentos) o `while-locked` (intento con la cuenta bloqueada)                                                                                                                                                                                                                                                                                                                              |
+| `LOGOUT`                                        | `success` | `POST /logout`                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `SESSION_EXPIRED`                               | `failure` | Falla del refresh de tokens OIDC (la sesión se destruye)                                                                                                                                                                                                                                                                                                                                                                                       |
+| `SESSION_REVOKED`                               | `success` | API interna: revocar sesiones, deshabilitar usuario o reset forzado con revocación (`detail.reason`, `detail.count`)                                                                                                                                                                                                                                                                                                                           |
+| `PASSWORD_RESET_REQUESTED`                      | `success` | `POST /password/forgot` de un usuario que existe (la respuesta HTTP sigue sin revelarlo) o reset forzado por admin                                                                                                                                                                                                                                                                                                                             |
+| `PASSWORD_RESET_COMPLETED` / `PASSWORD_CHANGED` | `success` | `POST /password/reset` aplicado                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `IDENTITY_LINKED`                               | `success` | Vínculo por email verificado de una identidad OIDC a un usuario existente                                                                                                                                                                                                                                                                                                                                                                      |
+| `IDENTITY_UNLINKED`                             | `success` | `DELETE /internal/users/:id/identities/:identityId`                                                                                                                                                                                                                                                                                                                                                                                            |
+| `ROLE_ASSIGNED` / `ROLE_REVOKED`                | `success` | `PUT` / `DELETE /internal/users/:id/roles/:roleId` (`detail.role` = nombre del rol)                                                                                                                                                                                                                                                                                                                                                            |
+| `NEW_DEVICE`                                    | `success` | Login cuya cookie `knx_did` no existía (primer login visto desde ese navegador)                                                                                                                                                                                                                                                                                                                                                                |
+| `SESSION_TOKEN_REFRESHED`                       | varios    | `POST /internal/session/refresh` (proxy `session-token`). Actor `service:<id>`, recurso `user:<id>`, `detail.channel=m2m`, `detail.provider`. `success` con `detail.refreshed` (`true` si se llamó al IdP); `denied` con `detail.reason` `local_session` o `no_refresh_token`; `failure` con `not_found` o `refresh_failed`. Nunca lleva el token. Código propio de auth-bff (fuera del catálogo base de contracts: se muestra por su código). |
+| `PERMISSION_DENIED`                             | `denied`  | Lo emite `PermissionsGuard` de bff-kit en los BFF que lo usan (crm-bff, content, admin-bff). Auth-bff no declara `@RequirePermissions` (su API interna es M2M), por lo que hoy no lo emite; si algún día lo usa, el sink ya está conectado.                                                                                                                                                                                                    |
 
 Límites conocidos: la expiración **por inactividad o absoluta** de la sesión la resuelve el almacén de sesión de bff-kit sin pasar por auth-bff, así que no genera `SESSION_EXPIRED`; `NEW_DEVICE` es una aproximación local (la decisión autoritativa de "dispositivo nuevo" para notificar al usuario sigue siendo de content, sección 2.7 de implementacion.md).
 
@@ -349,7 +415,17 @@ Todo lo demás (`ENDPOINT_MAP`, `ENDPOINT_TTL_SECONDS`, `LINK_BY_EMAIL`, `ROLES_
    AUTH_GUARDIAN_ENDPOINT_MAP={"orders:read":"acme:orders.read","orders:write":"acme:orders.write"}
    ```
 
-   Los permisos sin mapeo ni formato `modulo:recurso.accion` se descartan (deny por defecto).
+   Con muchos permisos, en lugar de listarlos uno a uno usá el traductor global `PERMISSIONS_MAP` (6.4.1) en formato `colon`, que
+   convierte cualquier `recurso:accion` en `<module>:recurso.accion`:
+
+   ```env
+   PERMISSIONS_MAP={"format":"colon","module":"acme"}
+   # orders:read -> acme:orders.read, orders:write -> acme:orders.write
+   ```
+
+   Pueden convivir: `AUTH_GUARDIAN_ENDPOINT_MAP` se aplica primero (excepciones puntuales, p. ej. llevar `audit:read` a
+   `admin:audit.read`) y `PERMISSIONS_MAP` traduce lo demás. Los permisos sin mapeo ni formato `modulo:recurso.accion` se
+   descartan (deny por defecto).
 
 5. **Verificar.** Reiniciar y comprobar: `GET /api/auth/v1/providers` lista `guardian`; el login redirige a `<issuer>/oauth2/authorize` con `code_challenge`; tras volver, `GET /api/auth/v1/session` muestra los permisos mapeados; `POST /logout` devuelve `endSessionUrl` hacia `<issuer>/oauth2/logout`.
 
