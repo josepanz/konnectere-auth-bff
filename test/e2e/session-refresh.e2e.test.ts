@@ -10,7 +10,7 @@ import {
   type AuditEventSink,
 } from '@konnectere/bff-kit';
 import { AppModule } from '../../src/app.module.js';
-import { SESSION_TOKEN_REFRESHED } from '../../src/auth/auth.service.js';
+import { SESSION_TOKEN_REFRESHED } from '../../src/auth/session-token.service.js';
 import { configureApp } from '../../src/bootstrap.js';
 import { Notifier, PasswordService } from '../../src/providers/local.provider.js';
 import { OidcPortFactory } from '../../src/providers/oidc.port.js';

@@ -6,7 +6,7 @@ import type { Request } from 'express';
 import { parseOrBadRequest } from '../common/zod.js';
 import { metaOf } from './auth.controller.js';
 import { sessionTokenRefreshBody } from './auth.dto.js';
-import { AuthService, type SessionTokenResult } from './auth.service.js';
+import { SessionTokenService, type SessionTokenResult } from './session-token.service.js';
 
 /**
  * API interna M2M (`X-Api-Key`) para el BFF proxy en modo `session-token`: entrega el access token del IdP
@@ -20,7 +20,7 @@ import { AuthService, type SessionTokenResult } from './auth.service.js';
 @ApiSecurity('api-key')
 @ApiHeader({ name: 'X-Api-Key', required: true })
 export class InternalSessionController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(private readonly tokens: SessionTokenService) {}
 
   @Post('session/refresh')
   @HttpCode(200)
@@ -35,6 +35,6 @@ export class InternalSessionController {
     @Req() req: Request,
   ): Promise<SessionTokenResult> {
     const { sid } = parseOrBadRequest(sessionTokenRefreshBody, body);
-    return this.auth.sessionTokenForService(sid, service?.id, metaOf(req));
+    return this.tokens.forService(sid, service?.id, metaOf(req));
   }
 }

@@ -3,7 +3,6 @@ import {
   Inject,
   Injectable,
   Logger,
-  NotFoundException,
   UnauthorizedException,
   ForbiddenException,
 } from '@nestjs/common';
@@ -52,16 +51,6 @@ export interface SessionResult {
   handle: SessionHandle;
   session: PublicSession;
 }
-
-/** Token del IdP de una sesión, para el proxy en modo `session-token` (refresh M2M). */
-export interface SessionTokenResult {
-  accessToken: string;
-  /** Vencimiento del access token (epoch ms). */
-  accessTokenExpiresAt: number;
-}
-
-/** Código de auditoría del refresh M2M del token de sesión (fuera del catálogo base de contracts). */
-export const SESSION_TOKEN_REFRESHED = 'SESSION_TOKEN_REFRESHED';
 
 @Injectable()
 export class AuthService {
@@ -336,71 +325,6 @@ export class AuthService {
     return this.slide(sid, session);
   }
 
-  /**
-   * Refresh M2M del token de sesión para el proxy en modo `session-token` (`POST /internal/session/refresh`).
-   * Devuelve el access token vigente; si venció o vence dentro de `TOKEN_REFRESH_SKEW_SECONDS` lo refresca
-   * con el refresh token del IdP (misma lógica y deduplicación que `/session`) y persiste la sesión sin
-   * deslizar su vencimiento (la actividad del usuario la desliza el shell, no un servicio).
-   * Con `SESSION_STRATEGY=jwt` la escritura no llega al navegador (la cookie es el estado): el proxy cachea.
-   * Errores sin detalles del IdP: 404 sesión inexistente/expirada, 400 sesión local, 401 sin refresh token o
-   * refresh rechazado (en ese caso la sesión se destruye, igual que en `/refresh`).
-   */
-  async sessionTokenForService(
-    sid: string,
-    serviceId: string | undefined,
-    meta: RequestMeta,
-  ): Promise<SessionTokenResult> {
-    const actor = serviceId ? `service:${serviceId}` : undefined;
-    const audit = (
-      outcome: 'success' | 'failure' | 'denied',
-      detail: Record<string, string | boolean>,
-      session?: AuthSession,
-    ): void =>
-      this.audit.emit({
-        code: SESSION_TOKEN_REFRESHED,
-        outcome,
-        actor,
-        ...(session ? { resource: `user:${session.userId}` } : {}),
-        meta,
-        detail: { channel: 'm2m', ...(session ? { provider: session.provider } : {}), ...detail },
-      });
-
-    const stored = (await this.store.get(sid)) as AuthSession | null;
-    if (!stored) {
-      audit('failure', { reason: 'not_found' });
-      throw new NotFoundException('Sesión inexistente o expirada');
-    }
-    if (stored.authMethod !== 'oidc') {
-      audit('denied', { reason: 'local_session' }, stored);
-      throw new BadRequestException(
-        'La sesión es de un proveedor local: no tiene token de IdP para reenviar',
-      );
-    }
-    const skewMs = this.config.session.tokenRefreshSkewSeconds * 1000;
-    const { tokens } = stored;
-    if (tokens.accessToken && tokens.accessTokenExpiresAt - skewMs > Date.now()) {
-      audit('success', { refreshed: false }, stored);
-      return { accessToken: tokens.accessToken, accessTokenExpiresAt: tokens.accessTokenExpiresAt };
-    }
-    if (!tokens.refreshToken) {
-      audit('denied', { reason: 'no_refresh_token' }, stored);
-      throw new UnauthorizedException('La sesión no tiene refresh token');
-    }
-    let session: AuthSession;
-    try {
-      session = await this.refreshTokens(sid, stored, meta);
-    } catch (error) {
-      audit('failure', { reason: 'refresh_failed' }, stored);
-      throw error;
-    }
-    await this.store.touch(sid, session);
-    audit('success', { refreshed: true }, session);
-    return {
-      accessToken: session.tokens.accessToken,
-      accessTokenExpiresAt: session.tokens.accessTokenExpiresAt,
-    };
-  }
-
   /** Recarga forzada de permisos (base de datos y endpoint). */
   async refreshPermissions(sid: string, stored: AuthSession): Promise<SessionResult> {
     const session = await this.sessionPerms.apply(stored, 'reload');
@@ -445,11 +369,11 @@ export class AuthService {
     return { handle, session: toPublicSession(handle.session) };
   }
 
-  private refreshTokens(
-    sid: string,
-    session: AuthSession,
-    meta: RequestMeta,
-  ): Promise<AuthSession> {
+  /**
+   * Refresca los tokens del IdP de la sesión (deduplicado por `sid` dentro del proceso) y recalcula permisos.
+   * No persiste: lo hace quien llama. Si el IdP lo rechaza destruye la sesión y lanza 401 genérico.
+   */
+  refreshTokens(sid: string, session: AuthSession, meta: RequestMeta): Promise<AuthSession> {
     const inFlight = this.refreshing.get(sid);
     if (inFlight) return inFlight;
     const promise = this.doRefresh(sid, session, meta).finally(() => this.refreshing.delete(sid));
