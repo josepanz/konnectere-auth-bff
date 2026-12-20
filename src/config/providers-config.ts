@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { fillPreset, resolvePreset } from './provider-presets.js';
 
 /** Fuentes de permisos admitidas. `merged` = `claims,database`. */
 export const PERMISSION_SOURCES = ['claims', 'database', 'endpoint'] as const;
@@ -223,13 +224,29 @@ function parseProvider(
   ctx: Ctx,
 ): ProviderConfig {
   const prefix = envPrefix(id);
-  const get: Get = (key) => {
+  const explicit = (key: string): string | undefined => {
     const value = env[`${prefix}${key}`];
     return value === undefined || value === '' ? undefined : value;
+  };
+  let preset: ReturnType<typeof resolvePreset>;
+  try {
+    preset = resolvePreset(explicit('PRESET'));
+  } catch (error) {
+    throw new ProviderConfigError(`${prefix}${(error as Error).message}`);
+  }
+  // Una variable explícita pisa al preset; el preset sólo completa lo que falta.
+  const get: Get = (key) => {
+    const value = explicit(key);
+    if (value !== undefined) return value;
+    const fallback = preset?.[key];
+    return fallback === undefined ? undefined : fillPreset(fallback, explicit('ISSUER'));
   };
   const type = z
     .enum(['oidc', 'local'])
     .parse(get('TYPE') ?? (id === 'local' ? 'local' : undefined));
+  if (preset && type !== 'oidc') {
+    throw new ProviderConfigError(`${prefix}PRESET sólo aplica a proveedores oidc`);
+  }
   const sources = parseSources(
     get('PERMISSIONS_SOURCE'),
     type === 'local' ? ['database'] : ['claims'],
