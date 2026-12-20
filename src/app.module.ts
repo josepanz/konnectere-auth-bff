@@ -30,6 +30,7 @@ import { PrismaAdminRepository } from './admin/prisma-admin.repository.js';
 import { SessionRevoker } from './admin/session-revoker.js';
 import { AuthController } from './auth/auth.controller.js';
 import { AuthService } from './auth/auth.service.js';
+import { InternalSessionController } from './auth/internal-session.controller.js';
 import { SessionPermissions } from './auth/session-permissions.js';
 import { IdentityService } from './auth/identity.service.js';
 import { LoginStateService } from './auth/login-state.service.js';
@@ -79,6 +80,7 @@ export class AppModule implements NestModule {
         MeController,
         InternalUsersController,
         InternalRbacController,
+        InternalSessionController,
         HealthController,
       ],
       providers: [
