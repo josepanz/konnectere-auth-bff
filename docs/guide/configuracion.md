@@ -90,13 +90,14 @@ El consumidor (por ejemplo `konnectere-admin-bff`) configura la clave en claro e
 
 ### 6.1 Claves comunes a todo proveedor (`AUTH_<ID>_*`)
 
-| Sufijo               | Tipo                                              | Default                                         | Req.                  | Descripción                                                                        |
-| -------------------- | ------------------------------------------------- | ----------------------------------------------- | --------------------- | ---------------------------------------------------------------------------------- |
-| `TYPE`               | `oidc` \| `local`                                 | `local` si el id es `local`; si no, sin default | sí (salvo id `local`) | Tipo de proveedor.                                                                 |
-| `DISPLAY_NAME`       | string                                            | el id                                           | no                    | Texto del botón en la UI (`GET /providers`).                                       |
-| `ICON`               | string                                            | `key` (local) o el id                           | no                    | Ícono sugerido (`keycloak`, `google`, `microsoft`, `key`).                         |
-| `PERMISSIONS_SOURCE` | lista: `claims`, `database`, `endpoint`, `merged` | `claims` (oidc) / `database` (local)            | no                    | Fuentes de permisos, en orden. `merged` = `claims,database`. Se unen.              |
-| `LINK_BY_EMAIL`      | boolean                                           | `false`                                         | no                    | Vincula la identidad IdP a un usuario existente con el mismo email **verificado**. |
+| Sufijo               | Tipo                                              | Default                                         | Req.                  | Descripción                                                                         |
+| -------------------- | ------------------------------------------------- | ----------------------------------------------- | --------------------- | ----------------------------------------------------------------------------------- |
+| `PRESET`             | `guardian`                                        | —                                               | no                    | Completa los defaults de un IdP conocido (sección 11). Lo explícito pisa al preset. |
+| `TYPE`               | `oidc` \| `local`                                 | `local` si el id es `local`; si no, sin default | sí (salvo id `local`) | Tipo de proveedor.                                                                  |
+| `DISPLAY_NAME`       | string                                            | el id                                           | no                    | Texto del botón en la UI (`GET /providers`).                                        |
+| `ICON`               | string                                            | `key` (local) o el id                           | no                    | Ícono sugerido (`keycloak`, `google`, `microsoft`, `key`).                          |
+| `PERMISSIONS_SOURCE` | lista: `claims`, `database`, `endpoint`, `merged` | `claims` (oidc) / `database` (local)            | no                    | Fuentes de permisos, en orden. `merged` = `claims,database`. Se unen.               |
+| `LINK_BY_EMAIL`      | boolean                                           | `false`                                         | no                    | Vincula la identidad IdP a un usuario existente con el mismo email **verificado**.  |
 
 ### 6.2 Proveedor OIDC (`TYPE=oidc`)
 
@@ -293,24 +294,65 @@ El actor es `user:<id>`; en la API interna es `service:<id>` (p. ej. `service:ad
 - **Volátiles:** `user.failed_attempts`, `user.locked_until` y `user.updated_at` no generan versión por sí solos cuando el cambio lo hace el sistema (sin actor); con actor (p. ej. `unlock` desde admin-bff) sí quedan registrados. El bloqueo por intentos queda cubierto por `LOGIN_LOCKED`.
 - Cada tabla gana `created_by`, `last_changed_at`, `last_changed_by`, `changed_reason`, `aud_version`, `checksum` y `change_signature` (`created_at` ya existía). La migración es aditiva y compatible con la versión anterior de la app (ADR 0013).
 
-## 11. guardian como proveedor de identidad (opcional)
+## 11. guardian como proveedor de identidad (preset `guardian`)
 
-[guardian](https://github.com/josepanz/guardian) se registra como un proveedor OIDC más: **es solo configuración, sin código**. Los nombres salen de `src/config/providers-config.ts` (prefijo `AUTH_<ID>_`, con el id en mayúsculas).
+[guardian](https://github.com/josepanz/guardian) es el servidor de identidad del grupo. auth-bff lo trae **preconfigurado**: con `AUTH_<ID>_PRESET=guardian` solo hacen falta el issuer, el client id y el client secret. La implementación está en `src/config/provider-presets.ts`. Los nombres de claims, scopes y endpoints salen de la guía de guardian (`04a-api-publica.md`: discovery, `/userinfo`, `/oauth2/logout`, `/v1/me`; `04b-api-administracion.md` §17: clientes OAuth).
 
-```bash
+```env
 AUTH_PROVIDERS=guardian,local
-AUTH_GUARDIAN_TYPE=oidc
-AUTH_GUARDIAN_DISPLAY_NAME=guardian
-AUTH_GUARDIAN_ISSUER=https://auth.example.com          # https obligatorio en producción
+AUTH_GUARDIAN_PRESET=guardian
+AUTH_GUARDIAN_ISSUER=https://id.acme.example          # https obligatorio en producción
 AUTH_GUARDIAN_CLIENT_ID=cl_EXAMPLE
-AUTH_GUARDIAN_CLIENT_SECRET=<SECRETO>                  # Secret, nunca en el ConfigMap
-AUTH_GUARDIAN_SCOPES="openid profile email"            # es el default
-AUTH_GUARDIAN_PERMISSIONS_SOURCE=claims                # default para oidc; claims,database para combinar con la base
-AUTH_GUARDIAN_PERMISSIONS_CLAIM_PATH=permissions       # obligatorio con la fuente claims
-AUTH_GUARDIAN_ROLES_CLAIM_PATH=roles                   # opcional, roles informativos
-# AUTH_GUARDIAN_REDIRECT_URI: por defecto <PUBLIC_API_URL>/api/auth/v1/callback/guardian
+AUTH_GUARDIAN_CLIENT_SECRET=<SECRETO>                 # Secret, nunca en el ConfigMap
 ```
 
-Pasos: (1) en guardian registrar un cliente OAuth con `authorization_code` y como `redirectUris` exactas la URL de callback de auth-bff; (2) copiar su `clientId` y secreto a las variables (el secreto al Secret `konnectere-auth-bff-secrets` como `AUTH_GUARDIAN_CLIENT_SECRET`); (3) crear en guardian roles cuyos permisos usen el formato de Konnectere (`<modulo>:<recurso>.<accion>`, p. ej. `crm:contacts.read`) para que el claim llegue con los nombres que esperan los BFF; (4) reiniciar y comprobar que `GET /providers` lista `guardian`. Confirmá en tu despliegue que el id token o el access token incluye el claim de permisos; si no, usá `AUTH_GUARDIAN_PERMISSIONS_SOURCE=database` o `endpoint` (sección 6.4).
+### 11.1 Qué completa el preset
 
-Alcance: el login con guardian es configuración; **administrar usuarios y roles de guardian desde admin-web no está incluido** (se administran en la consola de guardian). Si además se activa guardian como fuente de auditoría de admin-bff, se suma por la guía de admin-bff; **la auditoría es independiente de qué IdP se use para el login**. Documentación de guardian: [`docs/guide`](https://github.com/josepanz/guardian/tree/master/docs/guide) (`04b-api-administracion.md` §13 Auditoría y `06-pantallas.md`).
+| Variable (`AUTH_<ID>_`) | Valor del preset                             | Por qué                                                                                                 |
+| ----------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `TYPE`                  | `oidc`                                       | guardian es un IdP OIDC (el preset no se puede combinar con `TYPE=local`).                              |
+| `DISPLAY_NAME`, `ICON`  | `guardian`                                   | Botón de la UI.                                                                                         |
+| `SCOPES`                | `openid profile email`                       | `email` y `profile` son los scopes que habilitan `email`/`email_verified` y `name`.                     |
+| `CLAIM_USERNAME`        | `email`                                      | El id token no trae `preferred_username`.                                                               |
+| `PERMISSIONS_SOURCE`    | `endpoint`                                   | Los access tokens de guardian no llevan los permisos como claim: se leen de `/v1/me`.                   |
+| `ENDPOINT_URL`          | `<issuer>/v1/me`                             | `GET /v1/me` con el access token del usuario devuelve `permissions` (el issuer se usa sin barra final). |
+| `ENDPOINT_AUTH`         | `bearer_user_token`                          | Se llama con el access token del usuario (`Authorization: Bearer`).                                     |
+| `ENDPOINT_METHOD`       | `GET`                                        |                                                                                                         |
+| `ENDPOINT_PATH`         | `permissions`                                | Lista de permisos en la respuesta de `/v1/me`.                                                          |
+| `END_SESSION`           | `true`                                       | Logout RP-initiated contra el `end_session_endpoint` del discovery (`/oauth2/logout`).                  |
+| PKCE                    | siempre (S256)                               | auth-bff usa Authorization Code + PKCE con cualquier IdP; guardian lo exige.                            |
+| `REDIRECT_URI`          | `<PUBLIC_API_URL>/api/auth/v1/callback/<id>` | Default de auth-bff; **debe coincidir exacto** con el `redirectUris` registrado en guardian.            |
+
+Todo lo demás (`ENDPOINT_MAP`, `ENDPOINT_TTL_SECONDS`, `LINK_BY_EMAIL`, `ROLES_CLAIM_PATH`, `TENANT_CLAIM_PATH`...) sigue los defaults de las secciones 6.1 a 6.4. **Una variable explícita siempre pisa al preset**; un valor vacío cuenta como no definido. Un preset desconocido (`AUTH_<ID>_PRESET=otro`) falla el arranque y lista los disponibles.
+
+### 11.2 Paso a paso: registrar el cliente en guardian
+
+1. **Tenant y permisos.** En guardian, con un usuario administrador, registrar los permisos de tu sistema (`POST /v1/admin/permissions`, clave `recurso:accion`, p. ej. `orders:read`) y los roles del tenant que los agrupan (`POST /v1/admin/tenants/$T/roles`). Asignar los roles a los usuarios.
+2. **Crear el cliente OAuth** (`POST /v1/admin/tenants/$T/clients`, guía de guardian §17), confidencial, con `authorization_code` y `refresh_token`:
+
+   ```bash
+   curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/clients" \
+     -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     -d '{"name":"Acme auth-bff","type":"confidential",
+          "grantTypes":["authorization_code","refresh_token"],
+          "redirectUris":["https://app.acme.example/api/auth/v1/callback/guardian"],
+          "postLogoutRedirectUris":["https://app.acme.example/"],
+          "scopes":["openid","profile","email"]}'
+   ```
+
+   La respuesta trae el `clientId` (`cl_...`) y el secreto **una sola vez**. `redirectUris` es de coincidencia exacta y sin comodines: tiene que ser la URL de callback de auth-bff (`<PUBLIC_API_URL>/api/auth/v1/callback/<id>`; en dev `http://localhost:5173/api/auth/v1/callback/guardian`, permitido solo hacia `localhost`).
+
+3. **Configurar auth-bff** con las cuatro variables de arriba (el secreto al Secret `konnectere-auth-bff-secrets` como `AUTH_GUARDIAN_CLIENT_SECRET`).
+4. **Traducir permisos.** Las claves de permiso de guardian tienen formato `recurso:accion` (sin punto), y los BFF esperan `modulo:recurso.accion`. Mapearlas con `ENDPOINT_MAP`:
+
+   ```env
+   AUTH_GUARDIAN_ENDPOINT_MAP={"orders:read":"acme:orders.read","orders:write":"acme:orders.write"}
+   ```
+
+   Los permisos sin mapeo ni formato `modulo:recurso.accion` se descartan (deny por defecto).
+
+5. **Verificar.** Reiniciar y comprobar: `GET /api/auth/v1/providers` lista `guardian`; el login redirige a `<issuer>/oauth2/authorize` con `code_challenge`; tras volver, `GET /api/auth/v1/session` muestra los permisos mapeados; `POST /logout` devuelve `endSessionUrl` hacia `<issuer>/oauth2/logout`.
+
+Alcance: el login con guardian es configuración; **administrar usuarios y roles de guardian desde admin-web no está incluido** (se administran en la consola de guardian). La auditoría de guardian en admin-bff es independiente de qué IdP se use para el login (ver la guía de admin-bff). Documentación de guardian: [`docs/guide`](https://github.com/josepanz/guardian/tree/master/docs/guide) en https://github.com/josepanz/guardian.
+
+Los presets disponibles se listan en `PROVIDER_PRESETS` (`src/config/provider-presets.ts`); agregar uno es sumar un objeto con las mismas variables.
