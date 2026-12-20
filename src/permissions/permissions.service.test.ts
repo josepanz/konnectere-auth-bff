@@ -35,7 +35,7 @@ function setup(env: Record<string, string> = {}, fetchImpl?: FetchLike) {
     fetchImpl ??
       (async () => json({ data: { scopes: ['contacts_read', 'admin:users.read', 'basura'] } })),
   );
-  const service = new PermissionsService(registry, repo, fetchMock);
+  const service = new PermissionsService(registry, repo, fetchMock, cfg.permissionMapper ?? null);
   const provider = (id: string): ProviderConfig =>
     cfg.providers.find((p) => p.id === id) as ProviderConfig;
   return { service, repo, fetchMock, provider, registry, ports };
@@ -253,5 +253,90 @@ describe('PermissionsService', () => {
 
   it('access token JWT también aporta claims vía OidcProvider.extract', () => {
     expect(fakeJwt({ a: 1 })).toContain('.');
+  });
+});
+
+describe('PermissionsService + PERMISSIONS_MAP', () => {
+  const colon = JSON.stringify({
+    format: 'colon',
+    module: 'crm',
+    rules: [{ from: '/^legacy_(\\w+)$/', to: 'crm:legacy.$1' }],
+    roles: { 'crm-viewer': ['crm:deals.read'] },
+  });
+
+  it('claims: traduce formato colon, suma roles y conserva los ya nativos', async () => {
+    const { service, provider } = setup({ PERMISSIONS_MAP: colon });
+    const r = await service.resolve(
+      {
+        provider: provider('keycloak'),
+        userId: 'u',
+        subject: 's',
+        claims: claimsOf({
+          realm_access: { roles: ['crm-viewer', 'offline_access'] },
+          resource_access: {
+            crm: { roles: ['contacts:read', 'legacy_export', 'admin:users.read', 'no valido'] },
+          },
+        }),
+      },
+      { mode: 'all' },
+    );
+    expect(r.permissions.sort()).toEqual([
+      'admin:users.read',
+      'crm:contacts.read',
+      'crm:deals.read',
+      'crm:legacy.export',
+    ]);
+    expect(r.roles).toEqual(['crm-viewer']);
+  });
+
+  it('endpoint: primero AUTH_<ID>_ENDPOINT_MAP, después el mapper global', async () => {
+    const { service, provider } = setup({ PERMISSIONS_MAP: colon }, async () =>
+      json({ data: { scopes: ['contacts_read', 'deals:write', 'basura'] } }),
+    );
+    const r = await service.resolve(
+      {
+        provider: provider('auth0'),
+        userId: 'u',
+        subject: 'auth0|1',
+        accessToken: 'T',
+        claims: claimsOf({}),
+      },
+      { mode: 'all' },
+    );
+    // contacts_read -> crm:contacts.read (ENDPOINT_MAP, nativo: pasa tal cual); deals:write -> mapper.
+    expect(r.parts.endpoint?.sort()).toEqual(['crm:contacts.read', 'crm:deals.write']);
+  });
+
+  it('la fuente database (y el proveedor local) no pasan por el mapper', async () => {
+    const { service, provider, repo } = setup({ PERMISSIONS_MAP: colon });
+    repo.grant('u1', 'crm-viewer', ['contacts:read', 'crm:contacts.write']);
+    const r = await service.resolve(
+      { provider: provider('google'), userId: 'u1', subject: 'g' },
+      { mode: 'all' },
+    );
+    expect(r.permissions).toEqual(['crm:contacts.write']);
+  });
+
+  it('sin PERMISSIONS_MAP solo quedan los permisos nativos (comportamiento previo)', async () => {
+    const { service, provider } = setup();
+    const r = await service.resolve(
+      {
+        provider: provider('keycloak'),
+        userId: 'u',
+        subject: 's',
+        claims: claimsOf({ resource_access: { crm: { roles: ['contacts:read', 'crm:a.read'] } } }),
+      },
+      { mode: 'all' },
+    );
+    expect(r.permissions).toEqual(['crm:a.read']);
+  });
+
+  it('PERMISSIONS_MAP inválido frena el arranque con ConfigError', () => {
+    expect(() => loadConfig(testEnv({ PERMISSIONS_MAP: '{"format":"colon"}' }))).toThrow(
+      /PERMISSIONS_MAP/,
+    );
+    expect(() => loadConfig(testEnv({ PERMISSIONS_MAP: '/no/existe.json' }))).toThrow(
+      /PERMISSIONS_MAP/,
+    );
   });
 });

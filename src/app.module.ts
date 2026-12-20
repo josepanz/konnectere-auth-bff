@@ -39,6 +39,7 @@ import { MeController } from './events/me.controller.js';
 import { HealthController } from './health/health.controller.js';
 import {
   HTTP_FETCH,
+  PERMISSION_MAPPER,
   PermissionsService,
   type FetchLike,
 } from './permissions/permissions.service.js';
@@ -85,6 +86,7 @@ export class AppModule implements NestModule {
         { provide: APP_GUARD, useClass: ThrottlerGuard },
         { provide: APP_FILTER, useClass: ProblemDetailsFilter },
         { provide: HTTP_FETCH, useValue: globalThis.fetch.bind(globalThis) },
+        { provide: PERMISSION_MAPPER, useValue: config.permissionMapper ?? null },
         ...audit.providers,
         {
           provide: AuthRepository,
