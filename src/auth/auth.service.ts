@@ -369,11 +369,11 @@ export class AuthService {
     return { handle, session: toPublicSession(handle.session) };
   }
 
-  private refreshTokens(
-    sid: string,
-    session: AuthSession,
-    meta: RequestMeta,
-  ): Promise<AuthSession> {
+  /**
+   * Refresca los tokens del IdP de la sesión (deduplicado por `sid` dentro del proceso) y recalcula permisos.
+   * No persiste: lo hace quien llama. Si el IdP lo rechaza destruye la sesión y lanza 401 genérico.
+   */
+  refreshTokens(sid: string, session: AuthSession, meta: RequestMeta): Promise<AuthSession> {
     const inFlight = this.refreshing.get(sid);
     if (inFlight) return inFlight;
     const promise = this.doRefresh(sid, session, meta).finally(() => this.refreshing.delete(sid));
