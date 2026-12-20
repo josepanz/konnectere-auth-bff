@@ -1,3 +1,10 @@
+## [1.8.0-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.7.1...v1.8.0-beta.1) (2026-12-20)
+
+### Features
+
+* **app:** exponer createApp y AppModule para el modo de un solo proceso ([dd91e59](https://github.com/josepanz/konnectere-auth-bff/commit/dd91e59a5cbaafcc9936616e7836d5cdd3c56693))
+* **auth:** preset guardian para proveedores OIDC (AUTH_<ID>_PRESET) ([f188380](https://github.com/josepanz/konnectere-auth-bff/commit/f188380669de1dc0853b42a8d93b66259cc4d318))
+
 ## [1.7.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.7.0...v1.7.1) (2026-12-18)
 
 ### Bug Fixes
