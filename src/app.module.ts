@@ -11,6 +11,7 @@ import {
   ProblemDetailsFilter,
   RequestIdMiddleware,
   SessionModule,
+  TelemetryModule,
   type RedisLike,
 } from '@konnectere/bff-kit';
 import { LoggerModule } from 'nestjs-pino';
@@ -70,6 +71,8 @@ export class AppModule implements NestModule {
     return {
       module: AppModule,
       imports: [
+        // OpenTelemetry opcional (OTEL_ENABLED): lee el env de la app, no process.env (modo allinone).
+        TelemetryModule.forRoot({ env, serviceName: 'auth-bff' }),
         LoggerModule.forRoot({ pinoHttp: pinoHttpOptions(config) }),
         SessionModule.forRoot(sessionModuleOptions(config, options.redis)),
         ...audit.imports,
