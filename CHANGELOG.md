@@ -1,3 +1,10 @@
+## [1.8.0-beta.2](https://github.com/josepanz/konnectere-auth-bff/compare/v1.8.0-beta.1...v1.8.0-beta.2) (2026-12-20)
+
+### Features
+
+* **permisos:** traducir permisos de proveedores externos con PERMISSIONS_MAP ([633c57d](https://github.com/josepanz/konnectere-auth-bff/commit/633c57d994b1cfb5ad27f8f954c964434a310430))
+* **sesion:** endpoint M2M de refresh del token de sesión para el proxy session-token ([f649f59](https://github.com/josepanz/konnectere-auth-bff/commit/f649f59ae252542a31d4b9895028b942f4e3eadc))
+
 ## [1.8.0-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.7.1...v1.8.0-beta.1) (2026-12-20)
 
 ### Features
