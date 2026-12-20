@@ -4,6 +4,7 @@ allowBuilds:
   '@swc/core': true
   argon2: true
   prisma: true
+  protobufjs: false
 minimumReleaseAgeExclude:
   - '@josepanz/*'
   - eslint-scope@9.1.3
