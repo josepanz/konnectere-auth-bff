@@ -1,3 +1,9 @@
+## [1.8.0-beta.3](https://github.com/josepanz/konnectere-auth-bff/compare/v1.8.0-beta.2...v1.8.0-beta.3) (2026-12-20)
+
+### Features
+
+* **observabilidad:** adoptar TelemetryModule opcional y traceId en los logs ([edd1879](https://github.com/josepanz/konnectere-auth-bff/commit/edd18792bf5bd8af761436281a04d30e6feedde0))
+
 ## [1.8.0-beta.2](https://github.com/josepanz/konnectere-auth-bff/compare/v1.8.0-beta.1...v1.8.0-beta.2) (2026-12-20)
 
 ### Features
