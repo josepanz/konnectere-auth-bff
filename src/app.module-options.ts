@@ -3,7 +3,12 @@ import type { IncomingMessage } from 'node:http';
 import type { Provider } from '@nestjs/common';
 import type { ThrottlerModuleOptions } from '@nestjs/throttler';
 import type { Params } from 'nestjs-pino';
-import type { RedisLike, SessionModuleOptions } from '@konnectere/bff-kit';
+import {
+  activeTraceContext,
+  traceLogFields,
+  type RedisLike,
+  type SessionModuleOptions,
+} from '@konnectere/bff-kit';
 import type { AppConfig } from './config/app-config.js';
 import type { LocalProviderConfig, OidcProviderConfig } from './config/providers-config.js';
 import { HTTP_FETCH, type FetchLike } from './permissions/permissions.service.js';
@@ -24,15 +29,21 @@ const REQUEST_ID = /^[A-Za-z0-9._-]{8,128}$/;
 function requestIdOf(req: IncomingMessage): string {
   const incoming = req.headers['x-request-id'];
   const value = Array.isArray(incoming) ? incoming[0] : incoming;
-  const id = value && REQUEST_ID.test(value) ? value : randomUUID();
+  // Con OpenTelemetry activo el id por defecto es el traceId del span (igual que RequestIdMiddleware).
+  const id =
+    value && REQUEST_ID.test(value) ? value : (activeTraceContext()?.traceId ?? randomUUID());
   req.headers['x-request-id'] = id;
   return id;
 }
 
-/** Opciones de pino: nunca loguea tokens ni cookies; propaga `X-Request-Id`. */
+/**
+ * Opciones de pino: nunca loguea tokens ni cookies; propaga `X-Request-Id` y, con OpenTelemetry activo,
+ * agrega `traceId`/`spanId` a cada línea.
+ */
 export function pinoHttpOptions(config: AppConfig): NonNullable<Params['pinoHttp']> {
   return {
     level: config.logLevel,
+    mixin: () => traceLogFields(),
     redact: {
       paths: [
         'req.headers.cookie',
