@@ -1,3 +1,33 @@
+## [1.8.0-next.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.7.1...v1.8.0-next.1) (2026-12-21)
+
+### Features
+
+* **app:** exponer createApp y AppModule para el modo de un solo proceso ([dd91e59](https://github.com/josepanz/konnectere-auth-bff/commit/dd91e59a5cbaafcc9936616e7836d5cdd3c56693))
+* **auth:** preset guardian para proveedores OIDC (AUTH_<ID>_PRESET) ([f188380](https://github.com/josepanz/konnectere-auth-bff/commit/f188380669de1dc0853b42a8d93b66259cc4d318))
+* **observabilidad:** adoptar TelemetryModule opcional y traceId en los logs ([edd1879](https://github.com/josepanz/konnectere-auth-bff/commit/edd18792bf5bd8af761436281a04d30e6feedde0))
+* **permisos:** traducir permisos de proveedores externos con PERMISSIONS_MAP ([633c57d](https://github.com/josepanz/konnectere-auth-bff/commit/633c57d994b1cfb5ad27f8f954c964434a310430))
+* **sesion:** endpoint M2M de refresh del token de sesión para el proxy session-token ([f649f59](https://github.com/josepanz/konnectere-auth-bff/commit/f649f59ae252542a31d4b9895028b942f4e3eadc))
+
+## [1.8.0-beta.3](https://github.com/josepanz/konnectere-auth-bff/compare/v1.8.0-beta.2...v1.8.0-beta.3) (2026-12-20)
+
+### Features
+
+* **observabilidad:** adoptar TelemetryModule opcional y traceId en los logs ([edd1879](https://github.com/josepanz/konnectere-auth-bff/commit/edd18792bf5bd8af761436281a04d30e6feedde0))
+
+## [1.8.0-beta.2](https://github.com/josepanz/konnectere-auth-bff/compare/v1.8.0-beta.1...v1.8.0-beta.2) (2026-12-20)
+
+### Features
+
+* **permisos:** traducir permisos de proveedores externos con PERMISSIONS_MAP ([633c57d](https://github.com/josepanz/konnectere-auth-bff/commit/633c57d994b1cfb5ad27f8f954c964434a310430))
+* **sesion:** endpoint M2M de refresh del token de sesión para el proxy session-token ([f649f59](https://github.com/josepanz/konnectere-auth-bff/commit/f649f59ae252542a31d4b9895028b942f4e3eadc))
+
+## [1.8.0-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.7.1...v1.8.0-beta.1) (2026-12-20)
+
+### Features
+
+* **app:** exponer createApp y AppModule para el modo de un solo proceso ([dd91e59](https://github.com/josepanz/konnectere-auth-bff/commit/dd91e59a5cbaafcc9936616e7836d5cdd3c56693))
+* **auth:** preset guardian para proveedores OIDC (AUTH_<ID>_PRESET) ([f188380](https://github.com/josepanz/konnectere-auth-bff/commit/f188380669de1dc0853b42a8d93b66259cc4d318))
+
 ## [1.7.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.7.0...v1.7.1) (2026-12-18)
 
 ### Bug Fixes
