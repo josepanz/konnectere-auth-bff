@@ -2,7 +2,8 @@
 
 Referencia de **todos** los endpoints HTTP del BFF, extraída de los controllers (`src/auth/auth.controller.ts`,
 `src/events/me.controller.ts`, `src/admin/internal-users.controller.ts`, `src/admin/internal-rbac.controller.ts`,
-`src/health/health.controller.ts`). Total: **38 endpoints** (11 de sesión/login, 25 de la API interna M2M, 2 de health).
+`src/auth/internal-session.controller.ts`,
+`src/health/health.controller.ts`). Total: **39 endpoints** (11 de sesión/login, 26 de la API interna M2M, 2 de health).
 
 ## Convenciones comunes
 
@@ -51,7 +52,7 @@ export CSRF='<CSRF>'                # valor de la cookie knx_csrf (igual al head
 
 **Health** 12. [GET /health](#12-get-apiauthv1health) 13. [GET /health/ready](#13-get-apiauthv1healthready)
 
-**API interna M2M (`X-Api-Key`)** 14. [GET /internal/users](#14-get-apiauthv1internalusers) 15. [GET /internal/users/:id](#15-get-apiauthv1internalusersid) 16. [POST /internal/users](#16-post-apiauthv1internalusers) 17. [PATCH /internal/users/:id](#17-patch-apiauthv1internalusersid) 18. [POST /internal/users/:id/enable](#18-post-apiauthv1internalusersidenable) 19. [POST /internal/users/:id/disable](#19-post-apiauthv1internalusersiddisable) 20. [POST /internal/users/:id/unlock](#20-post-apiauthv1internalusersidunlock) 21. [POST /internal/users/:id/force-reset](#21-post-apiauthv1internalusersidforce-reset) 22. [POST /internal/users/:id/sessions/revoke](#22-post-apiauthv1internalusersidsessionsrevoke) 23. [DELETE /internal/users/:id/identities/:identityId](#23-delete-apiauthv1internalusersididentitiesidentityid) 24. [PUT /internal/users/:id/roles/:roleId](#24-put-apiauthv1internalusersidrolesroleid) 25. [DELETE /internal/users/:id/roles/:roleId](#25-delete-apiauthv1internalusersidrolesroleid) 26. [GET /internal/login-events](#26-get-apiauthv1internallogin-events) 27. [GET /internal/roles](#27-get-apiauthv1internalroles) 28. [GET /internal/roles/:id](#28-get-apiauthv1internalrolesid) 29. [POST /internal/roles](#29-post-apiauthv1internalroles) 30. [PATCH /internal/roles/:id](#30-patch-apiauthv1internalrolesid) 31. [DELETE /internal/roles/:id](#31-delete-apiauthv1internalrolesid) 32. [PUT /internal/roles/:id/permissions](#32-put-apiauthv1internalrolesidpermissions) 33. [PUT /internal/roles/:id/permissions/:permissionId](#33-put-apiauthv1internalrolesidpermissionspermissionid) 34. [DELETE /internal/roles/:id/permissions/:permissionId](#34-delete-apiauthv1internalrolesidpermissionspermissionid) 35. [GET /internal/permissions](#35-get-apiauthv1internalpermissions) 36. [POST /internal/permissions](#36-post-apiauthv1internalpermissions) 37. [PATCH /internal/permissions/:id](#37-patch-apiauthv1internalpermissionsid) 38. [DELETE /internal/permissions/:id](#38-delete-apiauthv1internalpermissionsid)
+**API interna M2M (`X-Api-Key`)** 14. [GET /internal/users](#14-get-apiauthv1internalusers) 15. [GET /internal/users/:id](#15-get-apiauthv1internalusersid) 16. [POST /internal/users](#16-post-apiauthv1internalusers) 17. [PATCH /internal/users/:id](#17-patch-apiauthv1internalusersid) 18. [POST /internal/users/:id/enable](#18-post-apiauthv1internalusersidenable) 19. [POST /internal/users/:id/disable](#19-post-apiauthv1internalusersiddisable) 20. [POST /internal/users/:id/unlock](#20-post-apiauthv1internalusersidunlock) 21. [POST /internal/users/:id/force-reset](#21-post-apiauthv1internalusersidforce-reset) 22. [POST /internal/users/:id/sessions/revoke](#22-post-apiauthv1internalusersidsessionsrevoke) 23. [DELETE /internal/users/:id/identities/:identityId](#23-delete-apiauthv1internalusersididentitiesidentityid) 24. [PUT /internal/users/:id/roles/:roleId](#24-put-apiauthv1internalusersidrolesroleid) 25. [DELETE /internal/users/:id/roles/:roleId](#25-delete-apiauthv1internalusersidrolesroleid) 26. [GET /internal/login-events](#26-get-apiauthv1internallogin-events) 27. [GET /internal/roles](#27-get-apiauthv1internalroles) 28. [GET /internal/roles/:id](#28-get-apiauthv1internalrolesid) 29. [POST /internal/roles](#29-post-apiauthv1internalroles) 30. [PATCH /internal/roles/:id](#30-patch-apiauthv1internalrolesid) 31. [DELETE /internal/roles/:id](#31-delete-apiauthv1internalrolesid) 32. [PUT /internal/roles/:id/permissions](#32-put-apiauthv1internalrolesidpermissions) 33. [PUT /internal/roles/:id/permissions/:permissionId](#33-put-apiauthv1internalrolesidpermissionspermissionid) 34. [DELETE /internal/roles/:id/permissions/:permissionId](#34-delete-apiauthv1internalrolesidpermissionspermissionid) 35. [GET /internal/permissions](#35-get-apiauthv1internalpermissions) 36. [POST /internal/permissions](#36-post-apiauthv1internalpermissions) 37. [PATCH /internal/permissions/:id](#37-patch-apiauthv1internalpermissionsid) 38. [DELETE /internal/permissions/:id](#38-delete-apiauthv1internalpermissionsid) 39. [POST /internal/session/refresh](#39-post-apiauthv1internalsessionrefresh)
 
 ---
 
@@ -956,11 +957,33 @@ curl -i -X DELETE "$AUTH/internal/permissions/0195e200-0000-7000-8000-0000000000
 HTTP/1.1 204 No Content
 ```
 
+### 39. POST /api/auth/v1/internal/session/refresh
+
+- **Para qué:** el BFF proxy en modo `session-token` obtiene el access token del IdP de la sesión del usuario para reenviarlo al
+  core (contrato de `bff-proxy.md` §4 de konnectere-platform). Guard: `@ServiceToService()` (`X-Api-Key`, sin CSRF ni cookie).
+- **Body:** `{ "sid": string }` (16 a 8192 caracteres; el valor de la cookie `knx_sid`, opaco con `redis` o JWE con `jwt`). Sin
+  propiedades extra.
+- **Efecto:** si al token le quedan más de `TOKEN_REFRESH_SKEW_SECONDS`, lo devuelve; si no, lo refresca con el refresh token del
+  IdP y persiste la sesión (sin deslizar su vencimiento; con `jwt` no se puede persistir y el proxy cachea). Audita
+  `SESSION_TOKEN_REFRESHED`.
+- **Respuesta:** `200 { accessToken, accessTokenExpiresAt }` (epoch ms) con `Cache-Control: no-store`. `400` body inválido o sesión
+  de proveedor `local`; `401` clave M2M ausente/inválida, sesión sin refresh token o refresh rechazado por el IdP (mensaje genérico;
+  la sesión se destruye); `404` sesión inexistente o expirada. Sin rate limit por IP (como todo `/internal/*`).
+
+```bash
+curl -s -X POST "$AUTH/internal/session/refresh" -H "X-Api-Key: $API_KEY" \
+  -H "Content-Type: application/json" -d '{"sid":"<KNX_SID>"}'
+```
+
+```json
+{ "accessToken": "eyJhbGciOi...", "accessTokenExpiresAt": 1797000000000 }
+```
+
 ---
 
 ## Auditoría de datos (montada por `@konnectere/bff-kit`)
 
-Se montan solo con `DATA_AUDIT_ENABLED=true`. Son M2M (`@Public()` + `ServiceAuthGuard`, header `X-Api-Key`; sin CSRF ni sesión) y los consume admin-bff, que los usa para verificar la integridad de esta fuente. No están en el conteo de 38. Errores: `401` (clave ausente o inválida), `400` (parámetro inválido).
+Se montan solo con `DATA_AUDIT_ENABLED=true`. Son M2M (`@Public()` + `ServiceAuthGuard`, header `X-Api-Key`; sin CSRF ni sesión) y los consume admin-bff, que los usa para verificar la integridad de esta fuente. No están en el conteo de 39. Errores: `401` (clave ausente o inválida), `400` (parámetro inválido).
 
 | Método y ruta                                                     | Descripción                                                                                                                                                                                                                         |
 | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -978,4 +1001,4 @@ curl -s -H "X-Api-Key: $KEY" "http://localhost:3001/api/auth/v1/internal/data-au
 
 ## Documentación interactiva
 
-`GET /api/auth/v1/docs` (Swagger UI) existe sólo si `SWAGGER_ENABLED=true`. Por defecto está **habilitado fuera de producción** y **deshabilitado en producción**. No es un endpoint de negocio, por eso no está en el conteo de 38.
+`GET /api/auth/v1/docs` (Swagger UI) existe sólo si `SWAGGER_ENABLED=true`. Por defecto está **habilitado fuera de producción** y **deshabilitado en producción**. No es un endpoint de negocio, por eso no está en el conteo de 39.

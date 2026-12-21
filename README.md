@@ -105,28 +105,29 @@ las rutas responden `401`. No se expone por el ingress público: sólo debe ser 
 Errores en problem+json: `400` validación, `401` clave, `404`, `409` unicidad/estado, `422` regla de negocio.
 Las listas usan cursor (`nextCursor` = id del último ítem, orden por id descendente, uuidv7 = por tiempo).
 
-| Método y ruta                                                                  | Descripción                                                                                                                                                                                 |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /internal/users?q=&status=&limit=&cursor=`                                | `{ items: UserSummary[], nextCursor }`. `q` busca en email, username y nombre. `limit` 1-100 (20)                                                                                           |
-| `GET /internal/users/:id`                                                      | `UserDetail`: resumen + `avatarUrl`, `failedAttempts`, `hasPassword`, `identities[]`, `roles[]`, `permissions[]` efectivos (nunca devuelve hashes)                                          |
-| `POST /internal/users`                                                         | Crea usuario local. Body `{ email?, username?, displayName?, password? \| invite: true, roleIds?: uuid[], provider? }`. `201 { user: UserDetail, invitation: { sent, expiresAt } \| null }` |
-| `PATCH /internal/users/:id`                                                    | `{ email?, username?, displayName? }` (null borra). `200 UserDetail`                                                                                                                        |
-| `POST /internal/users/:id/enable`                                              | `204`                                                                                                                                                                                       |
-| `POST /internal/users/:id/disable`                                             | `200 { sessionsRevoked: number \| null }` (`null` si la estrategia es `jwt`)                                                                                                                |
-| `POST /internal/users/:id/unlock`                                              | Limpia intentos fallidos y bloqueo. `204`                                                                                                                                                   |
-| `POST /internal/users/:id/force-reset`                                         | Body `{ revokeSessions?: boolean (true), provider? }`. Emite token de un solo uso y lo envía por el `Notifier`. `200 { expiresAt, sessionsRevoked }`. `422` sin email, `409` deshabilitado  |
-| `POST /internal/users/:id/sessions/revoke`                                     | `200 { revoked: number }`. Con `SESSION_STRATEGY=jwt`: `409` (no hay revocación del lado servidor, ADR 0004)                                                                                |
-| `DELETE /internal/users/:id/identities/:identityId`                            | Desvincula la identidad. `204`                                                                                                                                                              |
-| `PUT /internal/users/:id/roles/:roleId`                                        | Asigna rol (idempotente). `204`; `DELETE` lo quita                                                                                                                                          |
-| `GET /internal/roles` · `GET /internal/roles/:id`                              | `{ items: Role[] }` / `Role` = `{ id, name, description, createdAt, userCount, permissions: Permission[] }`                                                                                 |
-| `POST /internal/roles`                                                         | `{ name, description?, permissionIds?: uuid[] }`. `201 Role`; `409` nombre duplicado; `422` permiso inexistente                                                                             |
-| `PATCH /internal/roles/:id` · `DELETE /internal/roles/:id`                     | `{ name?, description? }` -> `200 Role`; `DELETE` -> `204`                                                                                                                                  |
-| `PUT /internal/roles/:id/permissions`                                          | Reemplaza el conjunto en una transacción. Body `{ permissionIds }`. `200 Role`                                                                                                              |
-| `PUT /internal/roles/:id/permissions/:permissionId`                            | Agrega (idempotente) `204`; `DELETE` quita                                                                                                                                                  |
-| `GET /internal/permissions`                                                    | `{ items: [{ id, name, description, createdAt }] }`                                                                                                                                         |
-| `POST /internal/permissions`                                                   | `{ name, description? }`; `name` debe ser `modulo:recurso.accion` (`^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`) o `platform:admin`. `201`, `409`, `400` formato                 |
-| `PATCH /internal/permissions/:id` · `DELETE`                                   | `{ name?, description? }` -> `200`; `DELETE` -> `204`                                                                                                                                       |
-| `GET /internal/login-events?subject=&type=&provider=&from=&to=&limit=&cursor=` | `{ items: [{ id, subject, type, provider, method, ip, userAgent, requestId, createdAt }], nextCursor }`. `limit` 1-200 (50)                                                                 |
+| Método y ruta                                                                  | Descripción                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /internal/users?q=&status=&limit=&cursor=`                                | `{ items: UserSummary[], nextCursor }`. `q` busca en email, username y nombre. `limit` 1-100 (20)                                                                                                     |
+| `GET /internal/users/:id`                                                      | `UserDetail`: resumen + `avatarUrl`, `failedAttempts`, `hasPassword`, `identities[]`, `roles[]`, `permissions[]` efectivos (nunca devuelve hashes)                                                    |
+| `POST /internal/users`                                                         | Crea usuario local. Body `{ email?, username?, displayName?, password? \| invite: true, roleIds?: uuid[], provider? }`. `201 { user: UserDetail, invitation: { sent, expiresAt } \| null }`           |
+| `PATCH /internal/users/:id`                                                    | `{ email?, username?, displayName? }` (null borra). `200 UserDetail`                                                                                                                                  |
+| `POST /internal/users/:id/enable`                                              | `204`                                                                                                                                                                                                 |
+| `POST /internal/users/:id/disable`                                             | `200 { sessionsRevoked: number \| null }` (`null` si la estrategia es `jwt`)                                                                                                                          |
+| `POST /internal/users/:id/unlock`                                              | Limpia intentos fallidos y bloqueo. `204`                                                                                                                                                             |
+| `POST /internal/users/:id/force-reset`                                         | Body `{ revokeSessions?: boolean (true), provider? }`. Emite token de un solo uso y lo envía por el `Notifier`. `200 { expiresAt, sessionsRevoked }`. `422` sin email, `409` deshabilitado            |
+| `POST /internal/users/:id/sessions/revoke`                                     | `200 { revoked: number }`. Con `SESSION_STRATEGY=jwt`: `409` (no hay revocación del lado servidor, ADR 0004)                                                                                          |
+| `DELETE /internal/users/:id/identities/:identityId`                            | Desvincula la identidad. `204`                                                                                                                                                                        |
+| `PUT /internal/users/:id/roles/:roleId`                                        | Asigna rol (idempotente). `204`; `DELETE` lo quita                                                                                                                                                    |
+| `GET /internal/roles` · `GET /internal/roles/:id`                              | `{ items: Role[] }` / `Role` = `{ id, name, description, createdAt, userCount, permissions: Permission[] }`                                                                                           |
+| `POST /internal/roles`                                                         | `{ name, description?, permissionIds?: uuid[] }`. `201 Role`; `409` nombre duplicado; `422` permiso inexistente                                                                                       |
+| `PATCH /internal/roles/:id` · `DELETE /internal/roles/:id`                     | `{ name?, description? }` -> `200 Role`; `DELETE` -> `204`                                                                                                                                            |
+| `PUT /internal/roles/:id/permissions`                                          | Reemplaza el conjunto en una transacción. Body `{ permissionIds }`. `200 Role`                                                                                                                        |
+| `PUT /internal/roles/:id/permissions/:permissionId`                            | Agrega (idempotente) `204`; `DELETE` quita                                                                                                                                                            |
+| `GET /internal/permissions`                                                    | `{ items: [{ id, name, description, createdAt }] }`                                                                                                                                                   |
+| `POST /internal/permissions`                                                   | `{ name, description? }`; `name` debe ser `modulo:recurso.accion` (`^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`) o `platform:admin`. `201`, `409`, `400` formato                           |
+| `PATCH /internal/permissions/:id` · `DELETE`                                   | `{ name?, description? }` -> `200`; `DELETE` -> `204`                                                                                                                                                 |
+| `POST /internal/session/refresh`                                               | Para el BFF proxy en modo `session-token`. Body `{ sid }`. `200 { accessToken, accessTokenExpiresAt }` (refresca si vence pronto); `404` sin sesión, `400` local, `401` sin refresh token o rechazado |
+| `GET /internal/login-events?subject=&type=&provider=&from=&to=&limit=&cursor=` | `{ items: [{ id, subject, type, provider, method, ip, userAgent, requestId, createdAt }], nextCursor }`. `limit` 1-200 (50)                                                                           |
 
 `UserSummary`: `{ id, email, username, displayName, status: 'ACTIVE'|'DISABLED', lockedUntil, createdAt, providers: string[], roles: [{ id, name }] }`.
 Los permisos de usuarios con proveedor OIDC (`claims`) no aparecen en `permissions[]`: ese campo refleja la base de datos.
@@ -265,6 +266,23 @@ Redis y prefijo `knx:sess:`. El rate limit es en memoria por instancia. Las noti
 por `Notifier`: `NOTIFIER=content` las envía por el servicio content (M2M); `log` sólo registra y en producción exige `ALLOW_LOG_NOTIFIER=true`.
 `sessions/revoke` usa un índice Redis por usuario (`knx:usess:<userId>`); los permisos `database` se recargan cada `PERMISSIONS_DB_RELOAD_SECONDS`;
 `security.*` de admin-bff se aplican con `ADMIN_INTERNAL_URL`/`ADMIN_API_KEY`.
+
+## Observabilidad (OpenTelemetry, opcional)
+
+`TelemetryModule` de bff-kit está conectado en `AppModule` y **apagado por defecto**: sin `OTEL_ENABLED=true` no se carga
+ningún paquete de OpenTelemetry. La configuración se lee del `env` de la app (el que recibe `createApp`), así cada BFF
+alojado en un mismo proceso decide por su cuenta; el SDK es uno por proceso.
+
+- Encender: `OTEL_ENABLED=true`, `OTEL_EXPORTER_OTLP_ENDPOINT` (OTLP/HTTP, default `http://localhost:4318`) y, para
+  instrumentar módulos ESM, `NODE_OPTIONS="--import @konnectere/bff-kit/telemetry/register"`. Variables comentadas en
+  [`.env.template`](./.env.template). `OTEL_SERVICE_NAME` por defecto: `auth-bff`.
+- Paquetes: `@opentelemetry/*` y `@prisma/instrumentation` son `optionalDependencies` (se instalan con `pnpm install`).
+  La imagen Docker no las incluye salvo `--build-arg WITH_OTEL=true`.
+- Logs: cada línea de pino lleva `traceId`/`spanId` dentro de un request trazado, y `X-Request-Id` usa el traceId si el
+  cliente no mandó uno.
+
+Guía completa (variables, visor local con Jaeger, flujo de punta a punta):
+[konnectere-platform/docs/guide/observabilidad.md](https://github.com/josepanz/konnectere-platform/blob/develop/docs/guide/observabilidad.md).
 
 ## Correr con el compose del platform
 

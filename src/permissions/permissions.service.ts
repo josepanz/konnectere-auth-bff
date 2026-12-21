@@ -1,5 +1,5 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import { isPermission } from '@konnectere/contracts';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { isPermission, type PermissionMapper } from '@konnectere/contracts';
 import { extractStrings } from '../common/claim-path.js';
 import type {
   EndpointSourceConfig,
@@ -11,6 +11,8 @@ import { ProviderRegistry } from '../providers/provider.registry.js';
 import { AuthRepository } from '../repository/auth.repository.js';
 
 export const HTTP_FETCH = Symbol('HTTP_FETCH');
+/** `PermissionMapper` global (`PERMISSIONS_MAP`) o `null` si no está configurado. */
+export const PERMISSION_MAPPER = Symbol('PERMISSION_MAPPER');
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface PermissionContext {
@@ -63,7 +65,28 @@ export class PermissionsService {
     private readonly registry: ProviderRegistry,
     private readonly repo: AuthRepository,
     @Inject(HTTP_FETCH) private readonly fetchImpl: FetchLike,
+    @Optional()
+    @Inject(PERMISSION_MAPPER)
+    private readonly mapper: PermissionMapper | null = null,
   ) {}
+
+  /**
+   * Permisos de un proveedor externo (claims o endpoint) en formato nativo. Sin `PERMISSIONS_MAP` solo
+   * quedan los que ya son nativos (comportamiento previo). Con el mapper: los nativos pasan tal cual y
+   * además se suma lo que el mapper traduce de las entradas y de los roles; lo intraducible nunca se otorga.
+   */
+  private external(providerId: string, raw: readonly string[], roles: readonly string[]): string[] {
+    const native = raw.filter(isPermission);
+    if (!this.mapper) return [...new Set(native)];
+    const report = this.mapper.mapWithReport(raw, roles);
+    const unmapped = report.unmapped.filter((entry) => !isPermission(entry));
+    if (unmapped.length > 0) {
+      this.logger.debug(
+        `PERMISSIONS_MAP (${providerId}): ${unmapped.length} permiso(s) sin traducción: ${unmapped.join(', ')}`,
+      );
+    }
+    return [...new Set([...native, ...report.permissions])];
+  }
 
   /**
    * - `all`: recalcula todas las fuentes (login y refresh de tokens; claims sólo si hay claims frescos).
@@ -141,13 +164,13 @@ export class PermissionsService {
     if (cfg.type !== 'oidc' || !(provider instanceof OidcProvider) || !ctx.claims) {
       return { permissions: [], roles: [] };
     }
-    const permissions = cfg.permissionsClaimPath
-      ? provider.extract(ctx.claims, cfg.permissionsClaimPath).filter(isPermission)
+    const raw = cfg.permissionsClaimPath
+      ? provider.extract(ctx.claims, cfg.permissionsClaimPath)
       : [];
     const roles = cfg.rolesClaimPath
       ? provider.extract(ctx.claims, cfg.rolesClaimPath).filter((r) => !isBuiltInRole(r))
       : [];
-    return { permissions, roles };
+    return { permissions: this.external(cfg.id, raw, roles), roles };
   }
 
   private async fromDatabase(
@@ -190,7 +213,12 @@ export class PermissionsService {
         if (!response.ok) throw new PermissionSourceError(`HTTP ${response.status}`);
         const body: unknown = await response.json();
         const names = extractStrings(body, cfg.path);
-        return [...new Set(names.map((name) => cfg.map[name] ?? name).filter(isPermission))];
+        // Orden: primero el mapa propio del proveedor (`AUTH_<ID>_ENDPOINT_MAP`), luego `PERMISSIONS_MAP`.
+        return this.external(
+          ctx.provider.id,
+          names.map((name) => cfg.map[name] ?? name),
+          [],
+        );
       } catch (error) {
         lastError = error;
       }

@@ -11,6 +11,7 @@ import {
   ProblemDetailsFilter,
   RequestIdMiddleware,
   SessionModule,
+  TelemetryModule,
   type RedisLike,
 } from '@konnectere/bff-kit';
 import { LoggerModule } from 'nestjs-pino';
@@ -30,6 +31,8 @@ import { PrismaAdminRepository } from './admin/prisma-admin.repository.js';
 import { SessionRevoker } from './admin/session-revoker.js';
 import { AuthController } from './auth/auth.controller.js';
 import { AuthService } from './auth/auth.service.js';
+import { InternalSessionController } from './auth/internal-session.controller.js';
+import { SessionTokenService } from './auth/session-token.service.js';
 import { SessionPermissions } from './auth/session-permissions.js';
 import { IdentityService } from './auth/identity.service.js';
 import { LoginStateService } from './auth/login-state.service.js';
@@ -39,6 +42,7 @@ import { MeController } from './events/me.controller.js';
 import { HealthController } from './health/health.controller.js';
 import {
   HTTP_FETCH,
+  PERMISSION_MAPPER,
   PermissionsService,
   type FetchLike,
 } from './permissions/permissions.service.js';
@@ -67,6 +71,8 @@ export class AppModule implements NestModule {
     return {
       module: AppModule,
       imports: [
+        // OpenTelemetry opcional (OTEL_ENABLED): lee el env de la app, no process.env (modo allinone).
+        TelemetryModule.forRoot({ env, serviceName: 'auth-bff' }),
         LoggerModule.forRoot({ pinoHttp: pinoHttpOptions(config) }),
         SessionModule.forRoot(sessionModuleOptions(config, options.redis)),
         ...audit.imports,
@@ -78,6 +84,7 @@ export class AppModule implements NestModule {
         MeController,
         InternalUsersController,
         InternalRbacController,
+        InternalSessionController,
         HealthController,
       ],
       providers: [
@@ -85,6 +92,7 @@ export class AppModule implements NestModule {
         { provide: APP_GUARD, useClass: ThrottlerGuard },
         { provide: APP_FILTER, useClass: ProblemDetailsFilter },
         { provide: HTTP_FETCH, useValue: globalThis.fetch.bind(globalThis) },
+        { provide: PERMISSION_MAPPER, useValue: config.permissionMapper ?? null },
         ...audit.providers,
         {
           provide: AuthRepository,
@@ -131,6 +139,7 @@ export class AppModule implements NestModule {
         LoginEventsService,
         SessionPermissions,
         AuthService,
+        SessionTokenService,
         SessionRevoker,
         AdminService,
       ],

@@ -1,4 +1,5 @@
-import { parseServiceApiKeys } from '@konnectere/bff-kit';
+import { parseServiceApiKeys, permissionMapperFromEnv } from '@konnectere/bff-kit';
+import type { PermissionMapper } from '@konnectere/contracts';
 import { z } from 'zod';
 import { stripTrailingSlashes } from '../common/strip-slashes.js';
 import { parseProviders, type ProviderConfig } from './providers-config.js';
@@ -114,6 +115,12 @@ export interface AppConfig {
   adminSettings?: { baseUrl: string; apiKey: string; cacheSeconds: number; timeoutMs: number };
   /** Segundos tras los que /session vuelve a leer los permisos de la fuente `database` (0 = nunca). */
   permissionsDbReloadSeconds: number;
+  /**
+   * Traductor global de permisos de proveedores externos (`PERMISSIONS_MAP`, JSON o ruta de archivo).
+   * Se aplica a las fuentes `claims` y `endpoint` (después de `AUTH_<ID>_ENDPOINT_MAP`), nunca a `database`.
+   * Sin la variable: `undefined` (los permisos externos ya vienen en formato nativo).
+   */
+  permissionMapper?: PermissionMapper;
 }
 
 export type NotifierConfig =
@@ -295,5 +302,17 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     notifier: buildNotifier(e, isProduction),
     contentSecurityEvents: e.CONTENT_SECURITY_EVENTS,
     ...optional('adminSettings', buildAdminSettings(e)),
+    ...optional('permissionMapper', buildPermissionMapper(env)),
   };
+}
+
+/** `PERMISSIONS_MAP` inválido o ilegible frena el arranque (nunca se otorgan permisos con una config rota). */
+function buildPermissionMapper(
+  env: Record<string, string | undefined>,
+): PermissionMapper | undefined {
+  try {
+    return permissionMapperFromEnv(env);
+  } catch (error) {
+    throw new ConfigError(error instanceof Error ? error.message : 'PERMISSIONS_MAP inválido');
+  }
 }
