@@ -5,6 +5,15 @@ import { fillPreset, resolvePreset } from './provider-presets.js';
 export const PERMISSION_SOURCES = ['claims', 'database', 'endpoint'] as const;
 export type PermissionSourceName = (typeof PERMISSION_SOURCES)[number];
 
+/**
+ * De qué token salen los claims de permisos/roles (`AUTH_<ID>_CLAIMS_TOKEN`):
+ * - `both` (default, comportamiento previo): id token y access token (este último decodificado sin verificar).
+ * - `access`: solo el access token, **verificado** (firma con el JWKS del issuer, `iss`, `aud`, `exp`).
+ * - `id`: solo el id token (ya validado por openid-client).
+ */
+export const CLAIMS_TOKENS = ['both', 'access', 'id'] as const;
+export type ClaimsTokenName = (typeof CLAIMS_TOKENS)[number];
+
 export interface EndpointSourceConfig {
   /** URL con placeholders `{subject}`, `{email}`, `{provider}` (se codifican con encodeURIComponent). */
   url: string;
@@ -46,8 +55,17 @@ export interface OidcProviderConfig extends BaseProviderConfig {
     username: string;
     picture: string;
   };
-  /** Ruta de los valores con formato de permiso dentro de los claims (id token + access token). */
+  /** Ruta de los valores con formato de permiso dentro de los claims (según `claimsToken`). */
   permissionsClaimPath?: string;
+  /** Token del que se leen permisos y roles (ver `CLAIMS_TOKENS`). */
+  claimsToken: ClaimsTokenName;
+  /**
+   * Indicadores de recurso (RFC 8707) que se envían como `resource` en la autorización, el canje del código y el
+   * refresh. URIs absolutas sin fragmento.
+   */
+  resource?: string[];
+  /** `aud` aceptadas al verificar el access token (`claimsToken=access`). Default: `resource`. */
+  accessTokenAudience?: string[];
   /** Ruta de los roles informativos (`Session.roles`). */
   rolesClaimPath?: string;
   /**
@@ -114,6 +132,25 @@ function parseMap(raw: string | undefined): Record<string, string> {
 
 type Get = (key: string) => string | undefined;
 
+/** Lista separada por coma de URIs absolutas sin fragmento (RFC 8707 §2). `undefined` si no hay valor. */
+function parseResourceList(raw: string | undefined, key: string): string[] | undefined {
+  if (!raw) return undefined;
+  const list = [
+    ...new Set(
+      raw
+        .split(',')
+        .map((value) => value.trim())
+        .filter(Boolean),
+    ),
+  ];
+  for (const value of list) {
+    if (!URL.canParse(value) || value.includes('#')) {
+      throw new ProviderConfigError(`${key}: "${value}" no es un URI absoluto sin fragmento`);
+    }
+  }
+  return list.length > 0 ? list : undefined;
+}
+
 function endpointConfig(get: Get, type: 'oidc' | 'local'): EndpointSourceConfig {
   const url = get('ENDPOINT_URL');
   if (!url)
@@ -177,6 +214,30 @@ function oidcClaims(get: Get): OidcProviderConfig['claims'] {
   };
 }
 
+/** `CLAIMS_TOKEN`, `RESOURCE` (RFC 8707) y `ACCESS_TOKEN_AUDIENCE`. */
+function oidcTokenOptions(
+  get: Get,
+  prefix: string,
+): Pick<OidcProviderConfig, 'claimsToken' | 'resource' | 'accessTokenAudience'> {
+  const claimsToken = z
+    .enum(CLAIMS_TOKENS, { message: `${prefix}CLAIMS_TOKEN debe ser both, access o id` })
+    .parse((get('CLAIMS_TOKEN') ?? 'both').toLowerCase());
+  const resource = parseResourceList(get('RESOURCE'), `${prefix}RESOURCE`);
+  const accessTokenAudience =
+    parseResourceList(get('ACCESS_TOKEN_AUDIENCE'), `${prefix}ACCESS_TOKEN_AUDIENCE`) ?? resource;
+  if (claimsToken === 'access' && !accessTokenAudience) {
+    throw new ProviderConfigError(
+      `Falta ${prefix}RESOURCE: CLAIMS_TOKEN=access valida el aud del access token contra el recurso pedido ` +
+        `(o definí ${prefix}ACCESS_TOKEN_AUDIENCE)`,
+    );
+  }
+  return {
+    claimsToken,
+    ...(resource ? { resource } : {}),
+    ...(accessTokenAudience ? { accessTokenAudience } : {}),
+  };
+}
+
 function oidcProvider(base: ProviderBase, get: Get, prefix: string, ctx: Ctx): OidcProviderConfig {
   const required = (key: string): string => {
     const value = get(key);
@@ -211,11 +272,27 @@ function oidcProvider(base: ProviderBase, get: Get, prefix: string, ctx: Ctx): O
     scopes: get('SCOPES') ?? 'openid profile email',
     claims: oidcClaims(get),
     ...(permissionsClaimPath ? { permissionsClaimPath } : {}),
+    ...oidcTokenOptions(get, prefix),
     ...(rolesClaimPath ? { rolesClaimPath } : {}),
     ...(Object.keys(hierarchy).length > 0 ? { hierarchyClaimPaths: hierarchy } : {}),
     endSession: boolOr(get, 'END_SESSION', true),
     allowInsecure,
   } satisfies OidcProviderConfig;
+}
+
+function assertPresetRequirements(
+  preset: NonNullable<ReturnType<typeof resolvePreset>>,
+  get: Get,
+  prefix: string,
+  name: string | undefined,
+): void {
+  for (const requirement of preset.required) {
+    if (!get(requirement.key)) {
+      throw new ProviderConfigError(
+        `Falta ${prefix}${requirement.key} (lo exige el preset ${name}: ${requirement.hint})`,
+      );
+    }
+  }
 }
 
 function parseProvider(
@@ -238,7 +315,7 @@ function parseProvider(
   const get: Get = (key) => {
     const value = explicit(key);
     if (value !== undefined) return value;
-    const fallback = preset?.[key];
+    const fallback = preset?.values[key];
     return fallback === undefined ? undefined : fillPreset(fallback, explicit('ISSUER'));
   };
   const type = z
@@ -247,6 +324,7 @@ function parseProvider(
   if (preset && type !== 'oidc') {
     throw new ProviderConfigError(`${prefix}PRESET sólo aplica a proveedores oidc`);
   }
+  if (preset) assertPresetRequirements(preset, get, prefix, explicit('PRESET'));
   const sources = parseSources(
     get('PERMISSIONS_SOURCE'),
     type === 'local' ? ['database'] : ['claims'],
