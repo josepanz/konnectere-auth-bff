@@ -1,3 +1,9 @@
+## [1.9.0-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.8.0...v1.9.0-beta.1) (2026-12-21)
+
+### Features
+
+* **oidc:** resource RFC 8707 y permisos desde el access token verificado ([245b702](https://github.com/josepanz/konnectere-auth-bff/commit/245b702fffe25be53d3702b7a00443cf079db8fe))
+
 ## [1.8.0](https://github.com/josepanz/konnectere-auth-bff/compare/v1.7.1...v1.8.0) (2026-12-21)
 
 ### Features
