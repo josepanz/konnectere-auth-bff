@@ -1,3 +1,25 @@
+## [1.9.0](https://github.com/josepanz/konnectere-auth-bff/compare/v1.8.0...v1.9.0) (2026-12-22)
+
+### Features
+
+* **cookies:** prefijo configurable, csrf __Host- y validación de origen ([25be9ad](https://github.com/josepanz/konnectere-auth-bff/commit/25be9ad5d3375ad04971d897b653ad73b8d90b5f))
+* **oidc:** resource RFC 8707 y permisos desde el access token verificado ([245b702](https://github.com/josepanz/konnectere-auth-bff/commit/245b702fffe25be53d3702b7a00443cf079db8fe))
+
+### Bug Fixes
+
+* **deps:** mysql2 >=3.25.0 por GHSA-f763-mv98-7rv9 (transitiva de prisma) ([7f620a6](https://github.com/josepanz/konnectere-auth-bff/commit/7f620a6d7ba109a84f9e058a6f05367efcbeb72c))
+
+## [1.9.0-next.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.8.0...v1.9.0-next.1) (2026-12-22)
+
+### Features
+
+* **cookies:** prefijo configurable, csrf __Host- y validación de origen ([25be9ad](https://github.com/josepanz/konnectere-auth-bff/commit/25be9ad5d3375ad04971d897b653ad73b8d90b5f))
+* **oidc:** resource RFC 8707 y permisos desde el access token verificado ([245b702](https://github.com/josepanz/konnectere-auth-bff/commit/245b702fffe25be53d3702b7a00443cf079db8fe))
+
+### Bug Fixes
+
+* **deps:** mysql2 >=3.25.0 por GHSA-f763-mv98-7rv9 (transitiva de prisma) ([7f620a6](https://github.com/josepanz/konnectere-auth-bff/commit/7f620a6d7ba109a84f9e058a6f05367efcbeb72c))
+
 ## [1.9.0-beta.2](https://github.com/josepanz/konnectere-auth-bff/compare/v1.9.0-beta.1...v1.9.0-beta.2) (2026-12-22)
 
 ### Features
