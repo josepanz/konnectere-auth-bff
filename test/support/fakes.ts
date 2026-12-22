@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictException, NotFoundException } from '@nestjs/common';
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
 import type { RedisWritable } from '@konnectere/bff-kit';
 import type { OidcProviderConfig } from '../../src/config/providers-config.js';
 import {
@@ -21,8 +22,10 @@ import {
   type RolesAndPermissions,
   type UserRecord,
 } from '../../src/repository/auth.repository.js';
+import { verifyAccessToken } from '../../src/providers/access-token.js';
 import {
   OidcPortFactory,
+  resourceParameters,
   type OidcAuthorization,
   type OidcPort,
   type OidcTokenSet,
@@ -80,6 +83,38 @@ export function fakeJwt(payload: Record<string, unknown>): string {
   return `${enc({ alg: 'none' })}.${enc(payload)}.sig`;
 }
 
+type SigningKey = Awaited<ReturnType<typeof generateKeyPair>>['privateKey'];
+interface TestKeys {
+  privateKey: SigningKey;
+  jwks: { keys: JWK[] };
+}
+let testKeys: Promise<TestKeys> | undefined;
+
+/** Par de claves ES256 de los tests (el "JWKS del issuer" del IdP falso). */
+export function testSigningKeys(): Promise<TestKeys> {
+  testKeys ??= (async () => {
+    const { publicKey, privateKey } = await generateKeyPair('ES256');
+    const jwk: JWK = { ...(await exportJWK(publicKey)), kid: 'test-key', alg: 'ES256', use: 'sig' };
+    return { privateKey, jwks: { keys: [jwk] } };
+  })();
+  return testKeys;
+}
+
+/** Access token JWT firmado (`typ: at+jwt`) como el de guardian. `exp` default: +5 min. */
+export async function signedAccessToken(
+  payload: Record<string, unknown>,
+  options: { issuer: string; audience: string | string[]; expiresAt?: number; key?: SigningKey },
+): Promise<string> {
+  const key = options.key ?? (await testSigningKeys()).privateKey;
+  return new SignJWT(payload)
+    .setProtectedHeader({ alg: 'ES256', kid: 'test-key', typ: 'at+jwt' })
+    .setIssuer(options.issuer)
+    .setAudience(options.audience)
+    .setIssuedAt()
+    .setExpirationTime(options.expiresAt ?? Math.floor(Date.now() / 1000) + 300)
+    .sign(key);
+}
+
 export interface FakePortState {
   tokens: OidcTokenSet;
   refreshTokens?: OidcTokenSet;
@@ -88,6 +123,7 @@ export interface FakePortState {
   endSession: boolean;
   clientCredentialsCalls: number;
   refreshCalls: number;
+  verifyCalls: number;
   lastCheck?: { codeVerifier: string; state: string; nonce: string };
 }
 
@@ -97,12 +133,24 @@ export class FakeOidcPort implements OidcPort {
     readonly cfg: OidcProviderConfig,
     tokens: OidcTokenSet,
   ) {
-    this.state = { tokens, endSession: true, clientCredentialsCalls: 0, refreshCalls: 0 };
+    this.state = {
+      tokens,
+      endSession: true,
+      clientCredentialsCalls: 0,
+      refreshCalls: 0,
+      verifyCalls: 0,
+    };
   }
-  async createAuthorization(): Promise<OidcAuthorization> {
+  async createAuthorization(params?: { resource?: readonly string[] }): Promise<OidcAuthorization> {
     const state = 'state-' + randomUUID();
+    const url = new URL(
+      `${this.cfg.issuer}/authorize?client_id=${this.cfg.clientId}&state=${state}`,
+    );
+    for (const [key, value] of resourceParameters(params?.resource)) {
+      url.searchParams.append(key, value);
+    }
     return {
-      url: new URL(`${this.cfg.issuer}/authorize?client_id=${this.cfg.clientId}&state=${state}`),
+      url,
       state,
       nonce: 'nonce-' + randomUUID(),
       codeVerifier: 'verifier-' + randomUUID(),
@@ -117,6 +165,15 @@ export class FakeOidcPort implements OidcPort {
     this.state.refreshCalls += 1;
     if (this.state.refreshError) throw this.state.refreshError;
     return this.state.refreshTokens ?? this.state.tokens;
+  }
+  /** Verificación real (jose) contra el JWKS de `testSigningKeys()`, con el issuer y la audiencia configurados. */
+  async verifyAccessToken(token: string) {
+    this.state.verifyCalls += 1;
+    const { jwks } = await testSigningKeys();
+    return verifyAccessToken(token, createLocalJWKSet(jwks), {
+      issuer: this.cfg.issuer,
+      audience: this.cfg.accessTokenAudience ?? [],
+    });
   }
   async clientCredentials() {
     this.state.clientCredentialsCalls += 1;

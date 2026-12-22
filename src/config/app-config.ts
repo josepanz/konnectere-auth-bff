@@ -1,4 +1,11 @@
-import { parseServiceApiKeys, permissionMapperFromEnv } from '@konnectere/bff-kit';
+import {
+  originPolicyFromEnv,
+  parseCookiePrefix,
+  parseServiceApiKeys,
+  permissionMapperFromEnv,
+  type CookieSettings,
+  type OriginPolicy,
+} from '@konnectere/bff-kit';
 import type { PermissionMapper } from '@konnectere/contracts';
 import { z } from 'zod';
 import { stripTrailingSlashes } from '../common/strip-slashes.js';
@@ -40,6 +47,7 @@ const envSchema = z.object({
   SESSION_IDLE_TTL_SECONDS: z.coerce.number().int().positive().default(1800),
   SESSION_ABSOLUTE_TTL_SECONDS: z.coerce.number().int().positive().default(28800),
   TOKEN_REFRESH_SKEW_SECONDS: z.coerce.number().int().min(0).default(60),
+  COOKIE_PREFIX: z.string().optional(),
   COOKIE_SECURE: bool(true),
   COOKIE_DOMAIN: z.string().optional(),
 
@@ -101,7 +109,10 @@ export interface AppConfig {
     absoluteTtlSeconds: number;
     tokenRefreshSkewSeconds: number;
   };
-  cookies: { secure: boolean; domain?: string };
+  /** Cookies del ecosistema (`COOKIE_PREFIX`, `COOKIE_SECURE`, `COOKIE_DOMAIN`): iguales en todos los BFFs. */
+  cookies: CookieSettings;
+  /** Orígenes aceptados en mutaciones con sesión (`ALLOWED_ORIGINS` o el de `APP_BASE_URL`, `CSRF_ALLOW_SAME_SITE`). */
+  origins: OriginPolicy;
   rateLimit: { ttlMs: number; max: number; authMax: number };
   argon2: { memoryKiB: number; timeCost: number };
   passwordResetUrlTemplate: string;
@@ -249,6 +260,27 @@ function buildSession(e: Env): AppConfig['session'] {
   };
 }
 
+function buildCookies(e: Env): CookieSettings {
+  const domain = e.COOKIE_DOMAIN?.trim();
+  try {
+    return {
+      prefix: parseCookiePrefix(e.COOKIE_PREFIX),
+      secure: e.COOKIE_SECURE,
+      ...(domain ? { domain } : {}),
+    };
+  } catch (error) {
+    throw new ConfigError(error instanceof Error ? error.message : 'COOKIE_PREFIX inválido');
+  }
+}
+
+function buildOrigins(env: Record<string, string | undefined>): OriginPolicy {
+  try {
+    return originPolicyFromEnv(env);
+  } catch (error) {
+    throw new ConfigError(error instanceof Error ? error.message : 'ALLOWED_ORIGINS inválida');
+  }
+}
+
 function parseProviderIds(raw: string): string[] {
   const ids = raw
     .split(',')
@@ -284,7 +316,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     databaseUrl: e.DATABASE_URL,
     loginStateSecret: e.LOGIN_STATE_SECRET,
     session,
-    cookies: { secure: e.COOKIE_SECURE, ...(e.COOKIE_DOMAIN ? { domain: e.COOKIE_DOMAIN } : {}) },
+    cookies: buildCookies(e),
+    origins: buildOrigins(env),
     rateLimit: {
       ttlMs: e.RATE_LIMIT_TTL_SECONDS * 1000,
       max: e.RATE_LIMIT_MAX,

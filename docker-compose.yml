@@ -29,6 +29,7 @@ services:
     environment:
       NODE_ENV: development
       LOG_LEVEL: info
+      COOKIE_PREFIX: knx
       COOKIE_SECURE: 'false'
       APP_BASE_URL: http://localhost:5173
       PUBLIC_API_URL: http://localhost:3001

@@ -79,6 +79,8 @@ export function sessionModuleOptions(config: AppConfig, redis?: RedisLike): Sess
     return {
       strategy: 'jwt',
       serviceKeys: config.serviceKeys,
+      cookies: config.cookies,
+      origins: config.origins,
       jwt: {
         keys: session.jwtKeys,
         ...(session.jwtActiveKid ? { activeKid: session.jwtActiveKid } : {}),
@@ -89,6 +91,8 @@ export function sessionModuleOptions(config: AppConfig, redis?: RedisLike): Sess
   return {
     strategy: 'redis',
     serviceKeys: config.serviceKeys,
+    cookies: config.cookies,
+    origins: config.origins,
     ...(redis ? { redis } : { redisUrl: session.redisUrl as string }),
   };
 }

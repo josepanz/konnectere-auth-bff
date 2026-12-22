@@ -115,6 +115,7 @@ describe('auditoría de seguridad (eventos por sink)', () => {
     await http
       .post(`${B}/logout`)
       .set('Cookie', cookies.join('; '))
+      .set('Origin', 'http://localhost:5173')
       .set('X-CSRF-Token', csrf)
       .expect(200);
     await tick();
