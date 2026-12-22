@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { extractBoolean, extractFirst, extractStrings } from './claim-path.js';
+import { authCookieNames } from './cookies.js';
 import { decodeJwtPayload } from './jwt.js';
 import { resolveReturnTo } from './return-to.js';
 import { stripTrailingSlashes } from './strip-slashes.js';
@@ -163,6 +164,45 @@ describe('loadConfig', () => {
         }),
       ),
     ).toThrow('sólo aplica a proveedores oidc');
+  });
+  it('cookies y orígenes: prefijo por defecto knx, COOKIE_PREFIX validado y allowlist desde APP_BASE_URL', () => {
+    const cfg = loadConfig(testEnv());
+    expect(cfg.cookies).toEqual({ prefix: 'knx', secure: false });
+    expect(cfg.origins).toEqual({
+      allowedOrigins: ['http://localhost:5173'],
+      allowSameSite: false,
+    });
+    expect(authCookieNames(cfg.cookies)).toEqual({
+      session: 'knx_sid',
+      csrf: 'knx_csrf',
+      login: 'knx_login',
+      device: 'knx_did',
+    });
+    const acme = loadConfig(
+      testEnv({
+        COOKIE_PREFIX: 'acme',
+        COOKIE_SECURE: 'true',
+        ALLOWED_ORIGINS: 'https://app.acme.test, https://admin.acme.test/',
+        CSRF_ALLOW_SAME_SITE: 'true',
+      }),
+    );
+    expect(authCookieNames(acme.cookies)).toEqual({
+      session: 'acme_sid',
+      csrf: '__Host-acme_csrf',
+      login: 'acme_login',
+      device: 'acme_did',
+    });
+    expect(acme.origins).toEqual({
+      allowedOrigins: ['https://app.acme.test', 'https://admin.acme.test'],
+      allowSameSite: true,
+    });
+    const shared = loadConfig(
+      testEnv({ COOKIE_PREFIX: 'acme', COOKIE_SECURE: 'true', COOKIE_DOMAIN: 'acme.test' }),
+    );
+    expect(authCookieNames(shared.cookies).csrf).toBe('acme_csrf');
+    expect(() => loadConfig(testEnv({ COOKIE_PREFIX: 'Acme' }))).toThrow(ConfigError);
+    expect(() => loadConfig(testEnv({ COOKIE_PREFIX: 'a' }))).toThrow('COOKIE_PREFIX');
+    expect(() => loadConfig(testEnv({ CSRF_ALLOW_SAME_SITE: 'quizas' }))).toThrow(ConfigError);
   });
   it('en producción exige https para el issuer', () => {
     expect(() => loadConfig(testEnv({ NODE_ENV: 'production', COOKIE_SECURE: 'true' }))).toThrow(

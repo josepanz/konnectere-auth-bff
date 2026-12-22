@@ -1,82 +1,88 @@
-import { CSRF_COOKIE, SESSION_COOKIE } from '@konnectere/bff-kit';
+import {
+  cookieNames,
+  csrfCookieOptions,
+  sessionCookieOptions,
+  type CookieSettings,
+} from '@konnectere/bff-kit';
 import type { Response } from 'express';
 import { randomBytes } from 'node:crypto';
-import { DEVICE_COOKIE } from '../security/device.js';
 
-export const LOGIN_STATE_COOKIE = 'knx_login';
+export type { CookieSettings } from '@konnectere/bff-kit';
+
 export const LOGIN_STATE_PATH = '/api/auth/v1';
 
-export interface CookieSettings {
-  secure: boolean;
-  domain?: string;
+/** Esquema de seguridad de Swagger para la cookie de sesión (su `name` es el nombre real de la cookie). */
+export const SESSION_SECURITY_SCHEME = 'session';
+
+/**
+ * Nombres de las cookies que emite auth-bff según `COOKIE_PREFIX`/`COOKIE_SECURE`/`COOKIE_DOMAIN`:
+ * - `session` (`<prefijo>_sid`) y `csrf` (`__Host-<prefijo>_csrf` con `Secure` y sin dominio; si no, `<prefijo>_csrf`),
+ *   las mismas que leen `SessionGuard`/`CsrfGuard` de todos los BFFs (`cookieNames` de bff-kit);
+ * - `login` (`<prefijo>_login`, estado del login OIDC) y `device` (`<prefijo>_did`), propias de auth-bff.
+ */
+export interface AuthCookieNames {
+  session: string;
+  csrf: string;
+  login: string;
+  device: string;
+}
+
+export function authCookieNames(settings: CookieSettings): AuthCookieNames {
+  return {
+    ...cookieNames(settings),
+    login: `${settings.prefix}_login`,
+    device: `${settings.prefix}_did`,
+  };
 }
 
 export function newCsrfToken(): string {
   return randomBytes(24).toString('base64url');
 }
 
-/** Cookies de sesión: `knx_sid` httpOnly y `knx_csrf` legible (double-submit). */
+/** Cookie de sesión `<prefijo>_sid` (httpOnly). */
 export function setSessionCookie(
   res: Response,
   value: string,
   maxAgeSeconds: number,
   settings: CookieSettings,
 ): void {
-  res.cookie(SESSION_COOKIE, value, {
-    httpOnly: true,
-    secure: settings.secure,
-    sameSite: 'lax',
-    path: '/',
-    maxAge: maxAgeSeconds * 1000,
-    ...(settings.domain ? { domain: settings.domain } : {}),
-  });
+  res.cookie(cookieNames(settings).session, value, sessionCookieOptions(settings, maxAgeSeconds));
 }
 
+/** Cookie CSRF legible (double-submit); `__Host-` con `Secure` y sin dominio. */
 export function setCsrfCookie(
   res: Response,
   value: string,
   maxAgeSeconds: number,
   settings: CookieSettings,
 ): void {
-  res.cookie(CSRF_COOKIE, value, {
-    httpOnly: false,
-    secure: settings.secure,
-    sameSite: 'lax',
-    path: '/',
-    maxAge: maxAgeSeconds * 1000,
-    ...(settings.domain ? { domain: settings.domain } : {}),
-  });
+  res.cookie(cookieNames(settings).csrf, value, csrfCookieOptions(settings, maxAgeSeconds));
 }
 
 export function clearSessionCookies(res: Response, settings: CookieSettings): void {
-  for (const name of [SESSION_COOKIE, CSRF_COOKIE]) {
-    res.clearCookie(name, {
-      path: '/',
-      secure: settings.secure,
-      sameSite: 'lax',
-      httpOnly: name === SESSION_COOKIE,
-      ...(settings.domain ? { domain: settings.domain } : {}),
-    });
-  }
+  const names = cookieNames(settings);
+  res.clearCookie(names.session, sessionCookieOptions(settings));
+  res.clearCookie(names.csrf, csrfCookieOptions(settings));
+}
+
+function loginStateOptions(settings: CookieSettings) {
+  return {
+    httpOnly: true,
+    secure: settings.secure,
+    sameSite: 'lax' as const,
+    path: LOGIN_STATE_PATH,
+  };
 }
 
 export function setLoginStateCookie(res: Response, state: string, settings: CookieSettings): void {
-  res.cookie(LOGIN_STATE_COOKIE, state, {
-    httpOnly: true,
-    secure: settings.secure,
-    sameSite: 'lax',
-    path: LOGIN_STATE_PATH,
+  res.cookie(authCookieNames(settings).login, state, {
+    ...loginStateOptions(settings),
     maxAge: 10 * 60 * 1000,
   });
 }
 
 export function clearLoginStateCookie(res: Response, settings: CookieSettings): void {
-  res.clearCookie(LOGIN_STATE_COOKIE, {
-    path: LOGIN_STATE_PATH,
-    httpOnly: true,
-    secure: settings.secure,
-    sameSite: 'lax',
-  });
+  res.clearCookie(authCookieNames(settings).login, loginStateOptions(settings));
 }
 
 /** Cookie de dispositivo (id aleatorio de larga vida, httpOnly): base de la huella de "dispositivo nuevo". */
@@ -86,12 +92,9 @@ export function setDeviceCookie(
   maxAgeSeconds: number,
   settings: CookieSettings,
 ): void {
-  res.cookie(DEVICE_COOKIE, value, {
-    httpOnly: true,
-    secure: settings.secure,
-    sameSite: 'lax',
-    path: '/',
-    maxAge: maxAgeSeconds * 1000,
-    ...(settings.domain ? { domain: settings.domain } : {}),
-  });
+  res.cookie(
+    authCookieNames(settings).device,
+    value,
+    sessionCookieOptions(settings, maxAgeSeconds),
+  );
 }

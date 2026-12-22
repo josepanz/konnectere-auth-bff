@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-export const DEVICE_COOKIE = 'knx_did';
 export const DEVICE_COOKIE_MAX_AGE_SECONDS = 400 * 24 * 3600;
 const DEVICE_ID = /^[0-9a-f-]{36}$/;
 
