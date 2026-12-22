@@ -16,18 +16,18 @@ import {
   CsrfGuard,
   CurrentSession,
   parseCookies,
-  SESSION_COOKIE,
-  CSRF_COOKIE,
   SessionGuard,
   type StoredSession,
 } from '@konnectere/bff-kit';
 import { Inject } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import {
+  authCookieNames,
   clearLoginStateCookie,
   clearSessionCookies,
-  LOGIN_STATE_COOKIE,
   newCsrfToken,
+  SESSION_SECURITY_SCHEME,
+  type AuthCookieNames,
   setCsrfCookie,
   setDeviceCookie,
   setLoginStateCookie,
@@ -38,11 +38,7 @@ import { APP_CONFIG, type AppConfig } from '../config/app-config.js';
 import type { RequestMeta } from '../events/login-events.service.js';
 import type { SessionHandle } from '@konnectere/bff-kit';
 import type { AuthSession } from './auth-session.js';
-import {
-  DEVICE_COOKIE,
-  DEVICE_COOKIE_MAX_AGE_SECONDS,
-  resolveDeviceId,
-} from '../security/device.js';
+import { DEVICE_COOKIE_MAX_AGE_SECONDS, resolveDeviceId } from '../security/device.js';
 import { forgotBody, localLoginBody, resetBody, returnToQuery } from './auth.dto.js';
 import { AuthService } from './auth.service.js';
 
@@ -57,14 +53,19 @@ export function metaOf(req: Request): RequestMeta {
 @ApiTags('auth')
 @Controller()
 export class AuthController {
+  /** Nombres según `COOKIE_PREFIX`/`COOKIE_SECURE`/`COOKIE_DOMAIN` (`knx_sid`, `__Host-knx_csrf`, ...). */
+  private readonly cookieNames: AuthCookieNames;
+
   constructor(
     private readonly auth: AuthService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
-  ) {}
+  ) {
+    this.cookieNames = authCookieNames(config.cookies);
+  }
 
-  /** Meta del login con el id de dispositivo de la cookie `knx_did` (se crea y escribe si falta). */
+  /** Meta del login con el id de dispositivo de la cookie `<prefijo>_did` (se crea y escribe si falta). */
   private loginMeta(req: Request, res: Response): RequestMeta {
-    const device = resolveDeviceId(parseCookies(req.headers.cookie)[DEVICE_COOKIE]);
+    const device = resolveDeviceId(parseCookies(req.headers.cookie)[this.cookieNames.device]);
     if (device.fresh) {
       setDeviceCookie(res, device.id, DEVICE_COOKIE_MAX_AGE_SECONDS, this.config.cookies);
     }
@@ -72,7 +73,7 @@ export class AuthController {
   }
 
   private sidOf(req: Request): string | undefined {
-    return parseCookies(req.headers.cookie)[SESSION_COOKIE];
+    return parseCookies(req.headers.cookie)[this.cookieNames.session];
   }
 
   private writeSessionCookies(res: Response, handle: SessionHandle, csrf?: string): void {
@@ -121,8 +122,8 @@ export class AuthController {
     const result = await this.auth.completeOidcLogin({
       providerId,
       search,
-      stateCookie: cookies[LOGIN_STATE_COOKIE],
-      previousSid: cookies[SESSION_COOKIE],
+      stateCookie: cookies[this.cookieNames.login],
+      previousSid: cookies[this.cookieNames.session],
       meta: this.loginMeta(req, res),
     });
     this.writeSessionCookies(res, result.handle, newCsrfToken());
@@ -171,7 +172,7 @@ export class AuthController {
 
   @Get('session')
   @UseGuards(SessionGuard)
-  @ApiCookieAuth('knx_sid')
+  @ApiCookieAuth(SESSION_SECURITY_SCHEME)
   @ApiOperation({ summary: 'Sesión pública (sin tokens); refresca y desliza el vencimiento' })
   async session(
     @CurrentSession() stored: StoredSession,
@@ -187,7 +188,7 @@ export class AuthController {
   @Post('refresh')
   @HttpCode(200)
   @UseGuards(SessionGuard, CsrfGuard)
-  @ApiCookieAuth('knx_sid')
+  @ApiCookieAuth(SESSION_SECURITY_SCHEME)
   @ApiOperation({ summary: 'Refresca los tokens del IdP (sólo OIDC con refresh token)' })
   async refresh(
     @CurrentSession() stored: StoredSession,
@@ -206,7 +207,7 @@ export class AuthController {
   @Post('session/permissions/refresh')
   @HttpCode(200)
   @UseGuards(SessionGuard, CsrfGuard)
-  @ApiCookieAuth('knx_sid')
+  @ApiCookieAuth(SESSION_SECURITY_SCHEME)
   @ApiOperation({ summary: 'Fuerza la recarga de permisos (base de datos y endpoint)' })
   async refreshPermissions(
     @CurrentSession() stored: StoredSession,
@@ -221,7 +222,7 @@ export class AuthController {
   @Post('logout')
   @HttpCode(200)
   @UseGuards(SessionGuard, CsrfGuard)
-  @ApiCookieAuth('knx_sid')
+  @ApiCookieAuth(SESSION_SECURITY_SCHEME)
   @ApiOperation({ summary: 'Cierra la sesión; devuelve endSessionUrl si el proveedor lo soporta' })
   async logout(
     @CurrentSession() stored: StoredSession,
@@ -243,5 +244,3 @@ export class AuthController {
     return sid;
   }
 }
-
-export { CSRF_COOKIE };

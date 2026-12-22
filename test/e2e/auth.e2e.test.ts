@@ -17,6 +17,8 @@ import {
 } from '../support/fakes.js';
 
 const B = '/api/auth/v1';
+/** Origen del shell (APP_BASE_URL de test): las mutaciones con sesión lo mandan como un navegador. */
+const ORIGIN = 'http://localhost:5173';
 const GOOD = 'Correcta-123456!';
 
 interface Harness {
@@ -186,15 +188,17 @@ describe.each(['redis', 'jwt'] as const)('auth-bff e2e (estrategia %s)', (strate
     else expect(h.redis.sessionKeys()).toHaveLength(0);
 
     // CSRF
-    await http.post(`${B}/logout`).set('Cookie', cookie(jar)).expect(403);
+    await http.post(`${B}/logout`).set('Cookie', cookie(jar)).set('Origin', ORIGIN).expect(403);
     await http
       .post(`${B}/logout`)
       .set('Cookie', cookie(jar))
+      .set('Origin', ORIGIN)
       .set('X-CSRF-Token', 'otro')
       .expect(403);
     const out = await http
       .post(`${B}/logout`)
       .set('Cookie', cookie(jar))
+      .set('Origin', ORIGIN)
       .set('X-CSRF-Token', jar.knx_csrf as string);
     expect(out.status).toBe(200);
     expect(out.body.endSessionUrl).toContain('id_token_hint=id-token-1');
@@ -216,6 +220,7 @@ describe.each(['redis', 'jwt'] as const)('auth-bff e2e (estrategia %s)', (strate
     const out = await http
       .post(`${B}/logout`)
       .set('Cookie', cookie(jar))
+      .set('Origin', ORIGIN)
       .set('X-CSRF-Token', jar.knx_csrf as string)
       .expect(200);
     expect(out.body).toEqual({ endSessionUrl: null });
@@ -293,10 +298,11 @@ describe.each(['redis', 'jwt'] as const)('auth-bff e2e (estrategia %s)', (strate
 
   it('POST /refresh: fuerza el refresh con CSRF; si falla destruye la sesión', async () => {
     const { jar } = await loginOidc();
-    await http.post(`${B}/refresh`).set('Cookie', cookie(jar)).expect(403);
+    await http.post(`${B}/refresh`).set('Cookie', cookie(jar)).set('Origin', ORIGIN).expect(403);
     const ok = await http
       .post(`${B}/refresh`)
       .set('Cookie', cookie(jar))
+      .set('Origin', ORIGIN)
       .set('X-CSRF-Token', jar.knx_csrf as string)
       .expect(200);
     expect(ok.body.userId).toBeDefined();
@@ -305,6 +311,7 @@ describe.each(['redis', 'jwt'] as const)('auth-bff e2e (estrategia %s)', (strate
     await http
       .post(`${B}/refresh`)
       .set('Cookie', cookie(jar))
+      .set('Origin', ORIGIN)
       .set('X-CSRF-Token', jar.knx_csrf as string)
       .expect(401);
     await new Promise((r) => setTimeout(r));
@@ -318,10 +325,15 @@ describe.each(['redis', 'jwt'] as const)('auth-bff e2e (estrategia %s)', (strate
     const s = await http.get(`${B}/session`).set('Cookie', cookie(jar)).expect(200);
     expect(s.body.permissions.sort()).toEqual(['crm:contacts.read', 'crm:deals.read']);
     expect(h.fetchMock).toHaveBeenCalledTimes(1); // cache hit
-    await http.post(`${B}/session/permissions/refresh`).set('Cookie', cookie(jar)).expect(403);
+    await http
+      .post(`${B}/session/permissions/refresh`)
+      .set('Cookie', cookie(jar))
+      .set('Origin', ORIGIN)
+      .expect(403);
     const r = await http
       .post(`${B}/session/permissions/refresh`)
       .set('Cookie', cookie(jar))
+      .set('Origin', ORIGIN)
       .set('X-CSRF-Token', jar.knx_csrf as string)
       .expect(200);
     expect(r.body.permissions).toContain('crm:contacts.read');
@@ -373,11 +385,13 @@ describe.each(['redis', 'jwt'] as const)('auth-bff e2e (estrategia %s)', (strate
       await http
         .post(`${B}/refresh`)
         .set('Cookie', cookie(jar))
+        .set('Origin', ORIGIN)
         .set('X-CSRF-Token', jar.knx_csrf as string)
         .expect(400);
       const out = await http
         .post(`${B}/logout`)
         .set('Cookie', cookie(jar))
+        .set('Origin', ORIGIN)
         .set('X-CSRF-Token', jar.knx_csrf as string)
         .expect(200);
       expect(out.body).toEqual({ endSessionUrl: null });

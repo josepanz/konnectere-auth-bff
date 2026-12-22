@@ -8,7 +8,12 @@ metadata:
 data:
   LOG_LEVEL: info
   TRUST_PROXY: 'true'
+  # Cookies <prefijo>_sid / __Host-<prefijo>_csrf: el mismo prefijo en auth-bff, los BFFs y el shell.
+  COOKIE_PREFIX: knx
   COOKIE_SECURE: 'true'
+  # Orígenes aceptados en mutaciones con sesión (además del propio host); vacío = el origen de APP_BASE_URL.
+  ALLOWED_ORIGINS: https://app.example.test
+  CSRF_ALLOW_SAME_SITE: 'false'
   SWAGGER_ENABLED: 'false'
   SESSION_STRATEGY: redis
   SESSION_IDLE_TTL_SECONDS: '1800'

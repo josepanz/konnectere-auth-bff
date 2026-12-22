@@ -1,5 +1,7 @@
+import { createRemoteJWKSet, type JWTVerifyGetKey } from 'jose';
 import * as client from 'openid-client';
 import type { OidcProviderConfig } from '../config/providers-config.js';
+import { AccessTokenError, verifyAccessToken } from './access-token.js';
 
 export interface OidcTokenSet {
   accessToken: string;
@@ -20,12 +22,22 @@ export interface OidcAuthorization {
 
 /** Puerto sobre openid-client (se reemplaza por un mock en tests). */
 export interface OidcPort {
-  createAuthorization(params: { redirectUri: string; scope: string }): Promise<OidcAuthorization>;
+  createAuthorization(params: {
+    redirectUri: string;
+    scope: string;
+    /** Indicadores de recurso (RFC 8707); se envían como `resource` repetido. */
+    resource?: readonly string[];
+  }): Promise<OidcAuthorization>;
   exchange(
     callbackUrl: URL,
     checks: { codeVerifier: string; state: string; nonce: string },
   ): Promise<OidcTokenSet>;
   refresh(refreshToken: string): Promise<OidcTokenSet>;
+  /**
+   * Verifica el access token (firma con el JWKS del issuer, `iss`, `aud` = `accessTokenAudience`, `exp`) y devuelve
+   * sus claims. Lanza `AccessTokenError` si es opaco o inválido.
+   */
+  verifyAccessToken(accessToken: string): Promise<Record<string, unknown>>;
   clientCredentials(): Promise<{ accessToken: string; expiresIn: number }>;
   /** `null` si el IdP no expone `end_session_endpoint`. */
   endSessionUrl(params: {
@@ -36,12 +48,41 @@ export interface OidcPort {
   ready(): Promise<void>;
 }
 
+/** `resource` repetido por cada indicador (RFC 8707 §2), para la autorización y el endpoint de tokens. */
+export function resourceParameters(resource: readonly string[] | undefined): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const value of resource ?? []) params.append('resource', value);
+  return params;
+}
+
+/** Parámetros de la solicitud de autorización (PKCE S256 siempre). */
+export function authorizationParameters(input: {
+  redirectUri: string;
+  scope: string;
+  codeChallenge: string;
+  state: string;
+  nonce: string;
+  resource?: readonly string[] | undefined;
+}): URLSearchParams {
+  const params = new URLSearchParams({
+    redirect_uri: input.redirectUri,
+    scope: input.scope,
+    code_challenge: input.codeChallenge,
+    code_challenge_method: 'S256',
+    state: input.state,
+    nonce: input.nonce,
+  });
+  for (const [key, value] of resourceParameters(input.resource)) params.append(key, value);
+  return params;
+}
+
 export abstract class OidcPortFactory {
   abstract create(config: OidcProviderConfig): OidcPort;
 }
 
 class OpenIdClientPort implements OidcPort {
   private configuration?: Promise<client.Configuration>;
+  private jwks?: JWTVerifyGetKey;
 
   constructor(private readonly cfg: OidcProviderConfig) {}
 
@@ -68,19 +109,23 @@ class OpenIdClientPort implements OidcPort {
   async createAuthorization(params: {
     redirectUri: string;
     scope: string;
+    resource?: readonly string[];
   }): Promise<OidcAuthorization> {
     const config = await this.discover();
     const codeVerifier = client.randomPKCECodeVerifier();
     const state = client.randomState();
     const nonce = client.randomNonce();
-    const url = client.buildAuthorizationUrl(config, {
-      redirect_uri: params.redirectUri,
-      scope: params.scope,
-      code_challenge: await client.calculatePKCECodeChallenge(codeVerifier),
-      code_challenge_method: 'S256',
-      state,
-      nonce,
-    });
+    const url = client.buildAuthorizationUrl(
+      config,
+      authorizationParameters({
+        redirectUri: params.redirectUri,
+        scope: params.scope,
+        codeChallenge: await client.calculatePKCECodeChallenge(codeVerifier),
+        state,
+        nonce,
+        resource: params.resource,
+      }),
+    );
     return { url, state, nonce, codeVerifier };
   }
 
@@ -89,18 +134,38 @@ class OpenIdClientPort implements OidcPort {
     checks: { codeVerifier: string; state: string; nonce: string },
   ): Promise<OidcTokenSet> {
     const config = await this.discover();
-    const tokens = await client.authorizationCodeGrant(config, callbackUrl, {
-      pkceCodeVerifier: checks.codeVerifier,
-      expectedState: checks.state,
-      expectedNonce: checks.nonce,
-      idTokenExpected: this.cfg.scopes.split(/\s+/).includes('openid'),
-    });
+    const tokens = await client.authorizationCodeGrant(
+      config,
+      callbackUrl,
+      {
+        pkceCodeVerifier: checks.codeVerifier,
+        expectedState: checks.state,
+        expectedNonce: checks.nonce,
+        idTokenExpected: this.cfg.scopes.split(/\s+/).includes('openid'),
+      },
+      resourceParameters(this.cfg.resource),
+    );
     return toTokenSet(tokens);
   }
 
   async refresh(refreshToken: string): Promise<OidcTokenSet> {
     const config = await this.discover();
-    return toTokenSet(await client.refreshTokenGrant(config, refreshToken));
+    return toTokenSet(
+      await client.refreshTokenGrant(config, refreshToken, resourceParameters(this.cfg.resource)),
+    );
+  }
+
+  async verifyAccessToken(accessToken: string): Promise<Record<string, unknown>> {
+    const config = await this.discover();
+    const metadata = config.serverMetadata();
+    if (!metadata.jwks_uri) {
+      throw new AccessTokenError('El discovery del issuer no publica jwks_uri');
+    }
+    this.jwks ??= createRemoteJWKSet(new URL(metadata.jwks_uri));
+    return verifyAccessToken(accessToken, this.jwks, {
+      issuer: metadata.issuer,
+      audience: this.cfg.accessTokenAudience ?? [],
+    });
   }
 
   async clientCredentials(): Promise<{ accessToken: string; expiresIn: number }> {

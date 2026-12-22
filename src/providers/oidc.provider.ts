@@ -7,7 +7,10 @@ import type { AuthProvider, ExternalIdentity, PublicProvider } from './provider.
 export interface OidcLoginResult {
   tokens: OidcTokenSet;
   identity: ExternalIdentity;
-  /** id token + access token (si es JWT), para extraer permisos/roles por ruta. */
+  /**
+   * id token + access token (si es JWT), para extraer permisos/roles por ruta. Con `claimsToken=access` el access
+   * token ya está verificado; en los otros modos se decodifica sin verificar (como antes).
+   */
   claims: Record<string, unknown>;
 }
 
@@ -34,6 +37,7 @@ export class OidcProvider implements AuthProvider<OidcProviderConfig> {
     return this.port.createAuthorization({
       redirectUri: this.config.redirectUri,
       scope: this.config.scopes,
+      ...(this.config.resource ? { resource: this.config.resource } : {}),
     });
   }
 
@@ -43,11 +47,11 @@ export class OidcProvider implements AuthProvider<OidcProviderConfig> {
   ): Promise<OidcLoginResult> {
     const callbackUrl = new URL(this.config.redirectUri);
     callbackUrl.search = search;
-    return this.normalize(await this.port.exchange(callbackUrl, checks));
+    return await this.normalize(await this.port.exchange(callbackUrl, checks));
   }
 
   async refresh(refreshToken: string): Promise<OidcLoginResult> {
-    return this.normalize(await this.port.refresh(refreshToken));
+    return await this.normalize(await this.port.refresh(refreshToken));
   }
 
   /** Token M2M del propio BFF (client_credentials) con cache en memoria. */
@@ -58,8 +62,12 @@ export class OidcProvider implements AuthProvider<OidcProviderConfig> {
     return result.accessToken;
   }
 
-  private normalize(tokens: OidcTokenSet): OidcLoginResult {
-    const accessClaims = decodeJwtPayload(tokens.accessToken);
+  private async normalize(tokens: OidcTokenSet): Promise<OidcLoginResult> {
+    // Con `claimsToken=access` un access token inválido rechaza el login/refresh: nunca se confía en uno sin verificar.
+    const accessClaims =
+      this.config.claimsToken === 'access'
+        ? await this.port.verifyAccessToken(tokens.accessToken)
+        : decodeJwtPayload(tokens.accessToken);
     // id token manda sobre access token para los datos de identidad.
     const claims = { ...accessClaims, ...tokens.idClaims };
     const map = this.config.claims;
@@ -84,9 +92,13 @@ export class OidcProvider implements AuthProvider<OidcProviderConfig> {
     };
   }
 
-  /** Valores de las rutas configuradas, buscando en id token y access token. */
+  /** Valores de las rutas configuradas, buscando en el token que indique `claimsToken`. */
   extract(claims: Record<string, unknown>, path: string): string[] {
-    const sources = [claims['__id'], claims['__access'], claims];
+    const sources = {
+      access: [claims['__access']],
+      id: [claims['__id']],
+      both: [claims['__id'], claims['__access'], claims],
+    }[this.config.claimsToken];
     return [...new Set(sources.flatMap((source) => extractStrings(source, path)))];
   }
 }

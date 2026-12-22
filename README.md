@@ -86,11 +86,15 @@ Ejemplo de `Session`:
 
 ### Cookies
 
-| Cookie      | Contenido                                                   | Atributos                                                                             |
-| ----------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `knx_sid`   | id opaco (`redis`) o JWE (`jwt`)                            | `HttpOnly; SameSite=Lax; Path=/; Secure` (`COOKIE_SECURE`), `Max-Age` = vida absoluta |
-| `knx_csrf`  | token aleatorio (double-submit); enviarlo en `X-CSRF-Token` | legible por JS (sin `HttpOnly`); `SameSite=Lax; Path=/; Secure`                       |
-| `knx_login` | estado OIDC sellado (temporal, 10 min)                      | `HttpOnly; SameSite=Lax; Path=/api/auth/v1`                                           |
+| Cookie                                                            | Contenido                                                   | Atributos                                                                                   |
+| ----------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `knx_sid`                                                         | id opaco (`redis`) o JWE (`jwt`)                            | `HttpOnly; SameSite=Lax; Path=/; Secure` (`COOKIE_SECURE`), `Max-Age` = vida absoluta       |
+| `__Host-knx_csrf` (`knx_csrf` sin `Secure` o con `COOKIE_DOMAIN`) | token aleatorio (double-submit); enviarlo en `X-CSRF-Token` | legible por JS (sin `HttpOnly`); `SameSite=Lax; Path=/; Secure`, sin `Domain` con `__Host-` |
+| `knx_login`                                                       | estado OIDC sellado (temporal, 10 min)                      | `HttpOnly; SameSite=Lax; Path=/api/auth/v1`                                                 |
+
+Los nombres usan `COOKIE_PREFIX` (`knx` por defecto: `acme` da `acme_sid`, `__Host-acme_csrf`, `acme_login` y
+`acme_did`). Las mutaciones con sesión validan además el origen (`Origin` del propio host o de `ALLOWED_ORIGINS`/
+`APP_BASE_URL`, o `Sec-Fetch-Site: same-origin`); ver [configuración](docs/guide/configuracion.md#cookies-y-csrf).
 
 El vencimiento de la sesión es deslizante (`SESSION_IDLE_TTL_SECONDS`) y acotado por `SESSION_ABSOLUTE_TTL_SECONDS`.
 `expiresAt` (epoch ms) es el vencimiento vigente tras la última llamada a `/session`.
@@ -255,7 +259,7 @@ Plantilla completa en [`.env.template`](./.env.template).
 | URLs        | `APP_BASE_URL`, `PUBLIC_API_URL`, `ALLOWED_RETURN_ORIGINS`, `POST_LOGOUT_REDIRECT_URI`                                                                                                                                                                                                              |
 | Datos       | `DATABASE_URL` (requerida)                                                                                                                                                                                                                                                                          |
 | Sesión      | `SESSION_STRATEGY` (`redis`\|`jwt`), `REDIS_URL` (si `redis`), `SESSION_JWT_KEYS` `kid:base64[,..]`, `SESSION_JWT_ACTIVE_KID`, `SESSION_JWT_MAX_BYTES`, `SESSION_IDLE_TTL_SECONDS`, `SESSION_ABSOLUTE_TTL_SECONDS`, `TOKEN_REFRESH_SKEW_SECONDS`, `LOGIN_STATE_SECRET` (requerida, 32 bytes base64) |
-| Cookies     | `COOKIE_SECURE` (obligatorio `true` en producción), `COOKIE_DOMAIN`                                                                                                                                                                                                                                 |
+| Cookies     | `COOKIE_PREFIX` (default `knx`; igual en toda la instancia), `COOKIE_SECURE` (obligatorio `true` en producción), `COOKIE_DOMAIN`; origen en mutaciones: `ALLOWED_ORIGINS`, `CSRF_ALLOW_SAME_SITE`                                                                                                   |
 | Rate limit  | `RATE_LIMIT_TTL_SECONDS`, `RATE_LIMIT_MAX`, `RATE_LIMIT_AUTH_MAX`                                                                                                                                                                                                                                   |
 | Local       | `ARGON2_MEMORY_KIB`, `ARGON2_TIME_COST`, `PASSWORD_RESET_URL_TEMPLATE`                                                                                                                                                                                                                              |
 | API interna | `SERVICE_API_KEYS` (`id:sha256hex[,..]`)                                                                                                                                                                                                                                                            |
