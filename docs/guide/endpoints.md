@@ -7,20 +7,20 @@ Referencia de **todos** los endpoints HTTP del BFF, extraída de los controllers
 
 ## Convenciones comunes
 
-| Tema                    | Regla (según el código)                                                                                                                                                                                                                           |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Prefijo                 | Todo cuelga de `/api/auth/v1` (`GLOBAL_PREFIX` en `src/bootstrap.ts`).                                                                                                                                                                            |
-| Formato de error        | `application/problem+json` (RFC 9457) vía `ProblemDetailsFilter` de `@konnectere/bff-kit`: `type`, `title`, `status`, `detail`, `instance`, `requestId` y, en errores de validación, `errors` (lista de `campo: mensaje`).                        |
-| Validación              | Zod (`parseOrBadRequest`). Un body/query inválido responde **400** con `errors`.                                                                                                                                                                  |
-| Trazabilidad            | `X-Request-Id` se propaga (si viene válido, de 8 a 128 caracteres `[A-Za-z0-9._-]`; si no, se genera).                                                                                                                                            |
-| Versión                 | Todas las respuestas llevan `X-Service-Version` (versión del `package.json`).                                                                                                                                                                     |
-| Seguridad HTTP          | `helmet`; `x-powered-by` deshabilitado. CORS **cerrado a propósito**: el shell se sirve del mismo origen vía ingress.                                                                                                                             |
-| Sesión                  | Cookie `knx_sid` (httpOnly, `SameSite=Lax`). Sólo el servidor la lee; la sesión vive en Redis (`SESSION_STRATEGY=redis`) o en una cookie JWE (`jwt`).                                                                                             |
-| CSRF                    | Double-submit: cookie `knx_csrf` (legible por JS) debe ser igual al header `X-CSRF-Token` en métodos no seguros. Lo exigen `CsrfGuard` en `/refresh`, `/session/permissions/refresh` y `/logout`.                                                 |
-| M2M                     | Header `X-Api-Key` validado por `ServiceAuthGuard` contra los hashes SHA-256 de `SERVICE_API_KEYS`. Sin key: **401** `API key requerida`; key inválida: **401** `API key inválida`. La API interna no lleva CSRF ni rate limit (`@SkipThrottle`). |
-| Rate limit              | Por IP (`RATE_LIMIT_MAX` por `RATE_LIMIT_TTL_SECONDS`, por defecto 300/60 s). Las rutas `login`, `callback` y `password` usan además `RATE_LIMIT_AUTH_MAX` (20/60 s). Exceso: **429**.                                                            |
-| Versionado de escritura | **Este BFF no usa `If-Match` ni `version`** (sólo los BFF de CRM). Las precondiciones son por estado (p. ej. token de reset de un solo uso).                                                                                                      |
-| Permisos                | Los endpoints de sesión no piden permiso de negocio: sólo sesión válida. Los `internal/*` son M2M (`X-Api-Key`), sin permiso por rol.                                                                                                             |
+| Tema                    | Regla (según el código)                                                                                                                                                                                                                                                                                                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Prefijo                 | Todo cuelga de `/api/auth/v1` (`GLOBAL_PREFIX` en `src/bootstrap.ts`).                                                                                                                                                                                                                                                                                                              |
+| Formato de error        | `application/problem+json` (RFC 9457) vía `ProblemDetailsFilter` de `@konnectere/bff-kit`: `type`, `title`, `status`, `detail`, `instance`, `requestId` y, en errores de validación, `errors` (lista de `campo: mensaje`).                                                                                                                                                          |
+| Validación              | Zod (`parseOrBadRequest`). Un body/query inválido responde **400** con `errors`.                                                                                                                                                                                                                                                                                                    |
+| Trazabilidad            | `X-Request-Id` se propaga (si viene válido, de 8 a 128 caracteres `[A-Za-z0-9._-]`; si no, se genera).                                                                                                                                                                                                                                                                              |
+| Versión                 | Todas las respuestas llevan `X-Service-Version` (versión del `package.json`).                                                                                                                                                                                                                                                                                                       |
+| Seguridad HTTP          | `helmet`; `x-powered-by` deshabilitado. CORS **cerrado a propósito**: el shell se sirve del mismo origen vía ingress.                                                                                                                                                                                                                                                               |
+| Sesión                  | Cookie `knx_sid` (`<COOKIE_PREFIX>_sid`; httpOnly, `SameSite=Lax`). Sólo el servidor la lee; la sesión vive en Redis (`SESSION_STRATEGY=redis`) o en una cookie JWE (`jwt`).                                                                                                                                                                                                        |
+| CSRF                    | Origen + double-submit en `/refresh`, `/session/permissions/refresh` y `/logout` (`CsrfGuard`): `Origin` del propio host o de `ALLOWED_ORIGINS`/`APP_BASE_URL` (o, sin `Origin`, `Sec-Fetch-Site: same-origin`), y la cookie CSRF (`__Host-knx_csrf` con `COOKIE_SECURE=true`; `knx_csrf` en http local) igual al header `X-CSRF-Token`. Rechazo: **403** y evento `CSRF_REJECTED`. |
+| M2M                     | Header `X-Api-Key` validado por `ServiceAuthGuard` contra los hashes SHA-256 de `SERVICE_API_KEYS`. Sin key: **401** `API key requerida`; key inválida: **401** `API key inválida`. La API interna no lleva CSRF ni rate limit (`@SkipThrottle`).                                                                                                                                   |
+| Rate limit              | Por IP (`RATE_LIMIT_MAX` por `RATE_LIMIT_TTL_SECONDS`, por defecto 300/60 s). Las rutas `login`, `callback` y `password` usan además `RATE_LIMIT_AUTH_MAX` (20/60 s). Exceso: **429**.                                                                                                                                                                                              |
+| Versionado de escritura | **Este BFF no usa `If-Match` ni `version`** (sólo los BFF de CRM). Las precondiciones son por estado (p. ej. token de reset de un solo uso).                                                                                                                                                                                                                                        |
+| Permisos                | Los endpoints de sesión no piden permiso de negocio: sólo sesión válida. Los `internal/*` son M2M (`X-Api-Key`), sin permiso por rol.                                                                                                                                                                                                                                               |
 
 > Las respuestas de ejemplo usan IDs y correos ficticios (`example.test`). Los valores de `<SID>`, `<CSRF>` y
 > `<API_KEY>` son placeholders: no usar secretos reales en documentación.
@@ -32,6 +32,7 @@ export AUTH=http://localhost:3001/api/auth/v1
 export API_KEY='<API_KEY>'          # clave del consumidor M2M (su SHA-256 va en SERVICE_API_KEYS)
 export SID='<SID>'                  # valor de la cookie knx_sid
 export CSRF='<CSRF>'                # valor de la cookie knx_csrf (igual al header X-CSRF-Token)
+export ORIGIN=http://localhost:5173 # APP_BASE_URL: las mutaciones con sesión mandan Origin como un navegador
 ```
 
 ## Índice
@@ -266,7 +267,7 @@ curl -s "$AUTH/session" -b "knx_sid=$SID"
 
 ```bash
 curl -s -X POST "$AUTH/refresh" \
-  -b "knx_sid=$SID; knx_csrf=$CSRF" -H "X-CSRF-Token: $CSRF"
+  -b "knx_sid=$SID; knx_csrf=$CSRF" -H "X-CSRF-Token: $CSRF" -H "Origin: $ORIGIN"
 ```
 
 ```json
@@ -289,7 +290,7 @@ curl -s -X POST "$AUTH/refresh" \
 
 ```bash
 curl -s -X POST "$AUTH/session/permissions/refresh" \
-  -b "knx_sid=$SID; knx_csrf=$CSRF" -H "X-CSRF-Token: $CSRF"
+  -b "knx_sid=$SID; knx_csrf=$CSRF" -H "X-CSRF-Token: $CSRF" -H "Origin: $ORIGIN"
 ```
 
 ```json
@@ -312,7 +313,7 @@ curl -s -X POST "$AUTH/session/permissions/refresh" \
 
 ```bash
 curl -s -X POST "$AUTH/logout" \
-  -b "knx_sid=$SID; knx_csrf=$CSRF" -H "X-CSRF-Token: $CSRF"
+  -b "knx_sid=$SID; knx_csrf=$CSRF" -H "X-CSRF-Token: $CSRF" -H "Origin: $ORIGIN"
 ```
 
 ```json
