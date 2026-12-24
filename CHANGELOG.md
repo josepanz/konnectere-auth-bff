@@ -1,3 +1,9 @@
+## [1.10.0-beta.1](https://github.com/josepanz/konnectere-auth-bff/compare/v1.9.0...v1.10.0-beta.1) (2026-12-24)
+
+### Features
+
+* **cookies:** sesión __Host-<prefijo>_sid con bff-kit 1.16 ([eb76417](https://github.com/josepanz/konnectere-auth-bff/commit/eb76417f6295371a7023f854f5c1cec6b57f1d91))
+
 ## [1.9.0](https://github.com/josepanz/konnectere-auth-bff/compare/v1.8.0...v1.9.0) (2026-12-22)
 
 ### Features
