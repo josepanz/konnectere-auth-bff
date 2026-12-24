@@ -62,11 +62,11 @@ Convenciones de la tabla:
 auth-bff emite las cookies que leen todos los BFFs (`cookieNames` de `@konnectere/bff-kit`), así que `COOKIE_PREFIX`,
 `COOKIE_SECURE` y `COOKIE_DOMAIN` deben ser iguales en toda la instancia:
 
-| Configuración                              | Sesión     | CSRF               |
-| ------------------------------------------ | ---------- | ------------------ |
-| `COOKIE_PREFIX=knx` (default), http local  | `knx_sid`  | `knx_csrf`         |
-| `COOKIE_PREFIX=acme`, `COOKIE_SECURE=true` | `acme_sid` | `__Host-acme_csrf` |
-| `COOKIE_PREFIX=acme` con `COOKIE_DOMAIN`   | `acme_sid` | `acme_csrf`        |
+| Configuración                              | Sesión            | CSRF               |
+| ------------------------------------------ | ----------------- | ------------------ |
+| `COOKIE_PREFIX=knx` (default), http local  | `knx_sid`         | `knx_csrf`         |
+| `COOKIE_PREFIX=acme`, `COOKIE_SECURE=true` | `__Host-acme_sid` | `__Host-acme_csrf` |
+| `COOKIE_PREFIX=acme` con `COOKIE_DOMAIN`   | `acme_sid`        | `acme_csrf`        |
 
 `CsrfGuard` (en `/refresh`, `/session/permissions/refresh` y `/logout`) valida primero el origen y después el
 double-submit, y acepta **solo** el nombre de cookie CSRF que corresponde a la configuración:

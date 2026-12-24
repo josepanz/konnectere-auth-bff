@@ -203,22 +203,34 @@ describe('prefijo de cookies (COOKIE_PREFIX)', () => {
     expect(cleared).toMatch(/acme_csrf=;/);
   });
 
-  it('con COOKIE_SECURE=true y sin dominio la CSRF es __Host-acme_csrf (Secure, Path=/, sin Domain)', async () => {
+  it('con COOKIE_SECURE=true y sin dominio sesión y CSRF llevan __Host- (Secure, Path=/, sin Domain)', async () => {
     const h = await boot({ COOKIE_PREFIX: 'acme', COOKIE_SECURE: 'true' });
     const session = await login(h);
-    expect(Object.keys(session.jar).sort()).toEqual(['__Host-acme_csrf', 'acme_did', 'acme_sid']);
+    expect(Object.keys(session.jar).sort()).toEqual([
+      '__Host-acme_csrf',
+      '__Host-acme_sid',
+      'acme_did',
+    ]);
     const csrfCookie = session.raw.find((c) => c.startsWith('__Host-acme_csrf=')) as string;
     expect(csrfCookie).toMatch(/; Path=\/;/);
     expect(csrfCookie).toMatch(/; Secure/);
     expect(csrfCookie).not.toMatch(/Domain=/i);
     expect(csrfCookie).not.toMatch(/HttpOnly/);
-    expect(session.raw.find((c) => c.startsWith('acme_sid='))).toMatch(/HttpOnly; Secure/);
+    const sessionCookie = session.raw.find((c) => c.startsWith('__Host-acme_sid=')) as string;
+    expect(sessionCookie).toMatch(/HttpOnly; Secure/);
+    expect(sessionCookie).toMatch(/; Path=\/;/);
+    expect(sessionCookie).not.toMatch(/Domain=/i);
+    // La sesión sin prefijo (la que podría plantar un subdominio) no autentica.
+    await h.http
+      .get(`${B}/session`)
+      .set('Cookie', `acme_sid=${session.jar['__Host-acme_sid']}`)
+      .expect(401);
 
     // Solo se acepta el nombre configurado: `acme_csrf` sin prefijo no sirve para el double-submit.
     const csrf = session.jar['__Host-acme_csrf'] as string;
     await h.http
       .post(`${B}/logout`)
-      .set('Cookie', `acme_sid=${session.jar.acme_sid}; acme_csrf=${csrf}`)
+      .set('Cookie', `__Host-acme_sid=${session.jar['__Host-acme_sid']}; acme_csrf=${csrf}`)
       .set('Origin', ORIGIN)
       .set('X-CSRF-Token', csrf)
       .expect(403);

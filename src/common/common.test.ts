@@ -187,7 +187,7 @@ describe('loadConfig', () => {
       }),
     );
     expect(authCookieNames(acme.cookies)).toEqual({
-      session: 'acme_sid',
+      session: '__Host-acme_sid',
       csrf: '__Host-acme_csrf',
       login: 'acme_login',
       device: 'acme_did',
