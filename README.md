@@ -88,7 +88,7 @@ Ejemplo de `Session`:
 
 | Cookie                                                            | Contenido                                                   | Atributos                                                                                   |
 | ----------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `knx_sid`                                                         | id opaco (`redis`) o JWE (`jwt`)                            | `HttpOnly; SameSite=Lax; Path=/; Secure` (`COOKIE_SECURE`), `Max-Age` = vida absoluta       |
+| `__Host-knx_sid` (`knx_sid` sin `Secure` o con `COOKIE_DOMAIN`)   | id opaco (`redis`) o JWE (`jwt`)                            | `HttpOnly; SameSite=Lax; Path=/; Secure` (`COOKIE_SECURE`), `Max-Age` = vida absoluta       |
 | `__Host-knx_csrf` (`knx_csrf` sin `Secure` o con `COOKIE_DOMAIN`) | token aleatorio (double-submit); enviarlo en `X-CSRF-Token` | legible por JS (sin `HttpOnly`); `SameSite=Lax; Path=/; Secure`, sin `Domain` con `__Host-` |
 | `knx_login`                                                       | estado OIDC sellado (temporal, 10 min)                      | `HttpOnly; SameSite=Lax; Path=/api/auth/v1`                                                 |
 

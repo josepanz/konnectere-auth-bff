@@ -16,7 +16,7 @@ export const SESSION_SECURITY_SCHEME = 'session';
 
 /**
  * Nombres de las cookies que emite auth-bff según `COOKIE_PREFIX`/`COOKIE_SECURE`/`COOKIE_DOMAIN`:
- * - `session` (`<prefijo>_sid`) y `csrf` (`__Host-<prefijo>_csrf` con `Secure` y sin dominio; si no, `<prefijo>_csrf`),
+ * - `session` y `csrf` (`__Host-<prefijo>_sid`/`__Host-<prefijo>_csrf` con `Secure` y sin dominio; si no, sin `__Host-`),
  *   las mismas que leen `SessionGuard`/`CsrfGuard` de todos los BFFs (`cookieNames` de bff-kit);
  * - `login` (`<prefijo>_login`, estado del login OIDC) y `device` (`<prefijo>_did`), propias de auth-bff.
  */
@@ -39,7 +39,7 @@ export function newCsrfToken(): string {
   return randomBytes(24).toString('base64url');
 }
 
-/** Cookie de sesión `<prefijo>_sid` (httpOnly). */
+/** Cookie de sesión `__Host-<prefijo>_sid` o `<prefijo>_sid` (httpOnly). */
 export function setSessionCookie(
   res: Response,
   value: string,
