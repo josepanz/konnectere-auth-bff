@@ -2,20 +2,20 @@
 
 Guía paso a paso: levantar en local, migrar, desplegar en Kubernetes, integrar otro BFF por M2M y agregar un endpoint.
 
-Referencias: [ADR 0013 (migraciones como Job e imagen mínima)](https://github.com/josepanz/konnectere-platform/blob/develop/docs/adr/0013-migraciones-como-job-e-imagen-minima.md),
-[ADR 0004 (sesión Redis, cookie, CSRF)](https://github.com/josepanz/konnectere-platform/blob/develop/docs/adr/0004-sesion-redis-cookie-csrf.md),
-[ADR 0009 (auth agnóstico de proveedor)](https://github.com/josepanz/konnectere-platform/blob/develop/docs/adr/0009-auth-agnostico-de-proveedor.md).
+Referencias: [ADR 0013 (migraciones como Job e imagen mínima)](https://github.com/konnectere/konnectere-platform/blob/develop/docs/adr/0013-migraciones-como-job-e-imagen-minima.md),
+[ADR 0004 (sesión Redis, cookie, CSRF)](https://github.com/konnectere/konnectere-platform/blob/develop/docs/adr/0004-sesion-redis-cookie-csrf.md),
+[ADR 0009 (auth agnóstico de proveedor)](https://github.com/konnectere/konnectere-platform/blob/develop/docs/adr/0009-auth-agnostico-de-proveedor.md).
 
 ---
 
 ## 1. Requisitos
 
-| Herramienta       | Versión                            | Para qué                                                                     |
-| ----------------- | ---------------------------------- | ---------------------------------------------------------------------------- |
-| Node.js           | `>= 24` (`.nvmrc` = 24)            | Runtime.                                                                     |
-| pnpm              | `12.29.0` (campo `packageManager`) | **Único gestor de paquetes** del proyecto.                                   |
-| Docker Desktop    | reciente                           | Stack local y build de imagen (opcional para `pnpm dev`).                    |
-| GitHub CLI (`gh`) | autenticado                        | Token con `read:packages` para los paquetes `@josepanz/*` (GitHub Packages). |
+| Herramienta       | Versión                            | Para qué                                                                       |
+| ----------------- | ---------------------------------- | ------------------------------------------------------------------------------ |
+| Node.js           | `>= 24` (`.nvmrc` = 24)            | Runtime.                                                                       |
+| pnpm              | `12.29.0` (campo `packageManager`) | **Único gestor de paquetes** del proyecto.                                     |
+| Docker Desktop    | reciente                           | Stack local y build de imagen (opcional para `pnpm dev`).                      |
+| GitHub CLI (`gh`) | autenticado                        | Token con `read:packages` para los paquetes `@konnectere/*` (GitHub Packages). |
 
 El token nunca se escribe en el repo ni en la imagen. Se pasa por variable de entorno en el comando.
 
@@ -114,7 +114,7 @@ Con `NOTIFIER=content` (y `CONTENT_SECURITY_EVENTS` sin apagar), auth-bff usa el
 Reglas del ADR que aplican aquí:
 
 1. **La app no migra al arrancar.** El target `runtime` no contiene la CLI de Prisma.
-2. Las migraciones salen del target **`migrate`** de la misma imagen Dockerfile: Node + tini + la CLI de Prisma, `prisma/` y `prisma.config.ts`. Su `CMD` es `prisma migrate deploy`. Se publica como `ghcr.io/josepanz/konnectere-auth-bff-migrate` con los mismos tags que la app.
+2. Las migraciones salen del target **`migrate`** de la misma imagen Dockerfile: Node + tini + la CLI de Prisma, `prisma/` y `prisma.config.ts`. Su `CMD` es `prisma migrate deploy`. Se publica como `ghcr.io/konnectere/konnectere-auth-bff-migrate` con los mismos tags que la app.
 3. En Kubernetes la migración es un **Job** (`k8s/components/migrate/job-migrate.yaml`), incluido por cada overlay. No es un `initContainer`.
 4. El pipeline de despliegue **borra el Job anterior** (su `spec.template` es inmutable), aplica sólo el Job, **espera a que termine** y recién después aplica el resto. Si el Job falla, falla el despliegue y el Deployment no se toca.
 5. **Expandir/contraer**: durante el rollout conviven pods viejos con el esquema nuevo. Una migración debe ser compatible con la versión anterior de la app. Eliminar columnas o tablas en un paso posterior.
@@ -156,7 +156,7 @@ En Git Bash, para revisar rutas `rama:archivo` usar `MSYS_NO_PATHCONV=1`.
 
 `kubectl apply -k` aplica el Job y el Deployment a la vez, por eso el orden lo garantiza el pipeline (`deploy.yml`), no el comando suelto.
 
-La imagen se fija por el nombre completo `ghcr.io/josepanz/konnectere-auth-bff` (corrección del ADR 0013).
+La imagen se fija por el nombre completo `ghcr.io/konnectere/konnectere-auth-bff` (corrección del ADR 0013).
 
 ### 4.5 Recursos y seguridad
 

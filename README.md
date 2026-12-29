@@ -286,7 +286,7 @@ alojado en un mismo proceso decide por su cuenta; el SDK es uno por proceso.
   cliente no mandó uno.
 
 Guía completa (variables, visor local con Jaeger, flujo de punta a punta):
-[konnectere-platform/docs/guide/observabilidad.md](https://github.com/josepanz/konnectere-platform/blob/develop/docs/guide/observabilidad.md).
+[konnectere-platform/docs/guide/observabilidad.md](https://github.com/konnectere/konnectere-platform/blob/develop/docs/guide/observabilidad.md).
 
 ## Correr con el compose del platform
 
