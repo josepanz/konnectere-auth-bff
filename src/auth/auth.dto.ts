@@ -7,6 +7,8 @@ export const localLoginBody = z.object({
   identifier: z.string().min(1).max(254),
   password: z.string().min(1).max(256),
   returnTo: z.string().max(2048).optional(),
+  /** Token del widget de captcha; obligatorio solo si `LOGIN_CAPTCHA_PROVIDER` está activo. */
+  captchaToken: z.string().max(4096).optional(),
 });
 
 export const forgotBody = z.object({

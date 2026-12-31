@@ -33,6 +33,8 @@ interface Harness {
 async function boot(
   extraEnv: Record<string, string> = {},
   strategy: 'redis' | 'jwt' = 'redis',
+  /** jwt con Redis: habilita la denylist de sesiones revocadas. */
+  jwtDenylist = false,
 ): Promise<Harness> {
   const env = testEnv({
     RATE_LIMIT_AUTH_MAX: '1000',
@@ -67,7 +69,9 @@ async function boot(
     async () => new Response(JSON.stringify({ data: { scopes: ['contacts_read'] } })),
   );
   const moduleRef = await Test.createTestingModule({
-    imports: [AppModule.forRoot({ env, ...(strategy === 'redis' ? { redis } : {}) })],
+    imports: [
+      AppModule.forRoot({ env, ...(strategy === 'redis' || jwtDenylist ? { redis } : {}) }),
+    ],
   })
     .overrideProvider(AuthRepository)
     .useValue(repo)
@@ -212,6 +216,30 @@ describe.each(['redis', 'jwt'] as const)('auth-bff e2e (estrategia %s)', (strate
       expect(h.redis.sessionKeys()).toHaveLength(0);
     }
     expect(h.repo.events.map((e) => e.type)).toEqual(['LOGIN', 'LOGOUT']);
+    // RFC 7009: el refresh token queda revocado en el IdP.
+    expect(h.ports.ports.get('keycloak')!.state.revoked).toEqual([
+      { token: 'refresh-1', hint: 'refresh_token' },
+    ]);
+  });
+
+  it('logout: si el IdP no publica revocation_endpoint o falla, el logout local igual se completa', async () => {
+    const keycloak = h.ports.ports.get('keycloak')!;
+    for (const setup of [
+      () => (keycloak.state.revocation = false),
+      () => (keycloak.state.revokeError = new TypeError('fetch failed')),
+    ]) {
+      const { jar } = await loginOidc();
+      setup();
+      await http
+        .post(`${B}/logout`)
+        .set('Cookie', cookie(jar))
+        .set('Origin', ORIGIN)
+        .set('X-CSRF-Token', jar.knx_csrf as string)
+        .expect(200);
+      if (strategy === 'redis')
+        await http.get(`${B}/session`).set('Cookie', cookie(jar)).expect(401);
+    }
+    expect(keycloak.state.revoked).toEqual([]);
   });
 
   it('logout sin endSession soportado devuelve endSessionUrl null', async () => {
@@ -308,6 +336,49 @@ describe.each(['redis', 'jwt'] as const)('auth-bff e2e (estrategia %s)', (strate
     expect(ok.body.userId).toBeDefined();
     collect(ok, jar);
     h.ports.ports.get('keycloak')!.state.refreshError = new Error('invalid_grant');
+    await http
+      .post(`${B}/refresh`)
+      .set('Cookie', cookie(jar))
+      .set('Origin', ORIGIN)
+      .set('X-CSRF-Token', jar.knx_csrf as string)
+      .expect(401);
+    await new Promise((r) => setTimeout(r));
+    expect(h.repo.events.map((e) => e.type)).toContain('REFRESH_FAILED');
+    if (strategy === 'redis') await http.get(`${B}/session`).set('Cookie', cookie(jar)).expect(401);
+  });
+
+  it('POST /refresh: IdP caído (red o 5xx) -> 503 y la sesión se conserva', async () => {
+    const { jar } = await loginOidc();
+    const keycloak = h.ports.ports.get('keycloak')!;
+    const refresh = () =>
+      http
+        .post(`${B}/refresh`)
+        .set('Cookie', cookie(jar))
+        .set('Origin', ORIGIN)
+        .set('X-CSRF-Token', jar.knx_csrf as string);
+    for (const error of [
+      new TypeError('fetch failed'),
+      Object.assign(new Error('server_error'), { status: 503 }),
+      Object.assign(new Error('connect'), { cause: { code: 'ECONNREFUSED' } }),
+    ]) {
+      keycloak.state.refreshError = error;
+      const res = await refresh().expect(503);
+      expect(JSON.stringify(res.body)).not.toMatch(/fetch failed|server_error|ECONNREFUSED/);
+    }
+    await new Promise((r) => setTimeout(r));
+    expect(h.repo.events.map((e) => e.type)).not.toContain('REFRESH_FAILED');
+    // La sesión sigue viva: al volver el IdP, el refresh funciona.
+    keycloak.state.refreshError = undefined;
+    await http.get(`${B}/session`).set('Cookie', cookie(jar)).expect(200);
+    await refresh().expect(200);
+  });
+
+  it('POST /refresh: 4xx del IdP (invalid_grant) destruye la sesión', async () => {
+    const { jar } = await loginOidc();
+    h.ports.ports.get('keycloak')!.state.refreshError = Object.assign(new Error('invalid_grant'), {
+      status: 400,
+      error: 'invalid_grant',
+    });
     await http
       .post(`${B}/refresh`)
       .set('Cookie', cookie(jar))
@@ -673,5 +744,71 @@ describe('eventos de seguridad hacia content (best-effort)', () => {
       /^pwchanged-[0-9a-f-]{36}$/,
     );
     await h.app.close();
+  });
+});
+
+describe('auth-bff e2e (jwt con Redis: denylist en logout)', () => {
+  it('después del logout la cookie jwt robada ya no abre sesión', async () => {
+    const h = await boot({}, 'jwt', true);
+    try {
+      const http = request(h.app.getHttpServer());
+      const start = await http.get(`${B}/login/keycloak`).query({ returnTo: '/crm' });
+      const jar: Jar = {};
+      collect(start, jar);
+      const state = new URL(start.headers.location as string).searchParams.get('state') as string;
+      const res = await http
+        .get(`${B}/callback/keycloak`)
+        .query({ code: 'abc', state })
+        .set('Cookie', cookie(jar));
+      collect(res, jar);
+      const stolen = { ...jar };
+      await http.get(`${B}/session`).set('Cookie', cookie(stolen)).expect(200);
+      await http
+        .post(`${B}/logout`)
+        .set('Cookie', cookie(jar))
+        .set('Origin', ORIGIN)
+        .set('X-CSRF-Token', jar.knx_csrf as string)
+        .expect(200);
+      expect([...h.redis.data.keys()].some((k) => k.startsWith('knx:sess:deny:'))).toBe(true);
+      await http.get(`${B}/session`).set('Cookie', cookie(stolen)).expect(401);
+    } finally {
+      await h.app.close();
+    }
+  });
+});
+
+describe('auth-bff e2e (captcha del login local con guardian)', () => {
+  it('sin token o con token inválido -> 403 sin tocar la contraseña; válido -> 200; caído -> 503', async () => {
+    const h = await boot({
+      LOGIN_CAPTCHA_PROVIDER: 'guardian',
+      LOGIN_CAPTCHA_SITEVERIFY_URL: 'https://captcha.acme.test/captcha/v1/siteverify',
+      LOGIN_CAPTCHA_SECRET: 'site-secret-example',
+    });
+    try {
+      const http = request(h.app.getHttpServer());
+      let captchaUp = true;
+      h.fetchMock.mockImplementation((async (url: string, init?: RequestInit) => {
+        if (!String(url).includes('/siteverify'))
+          return new Response(JSON.stringify({ data: { scopes: [] } }));
+        if (!captchaUp) throw new TypeError('fetch failed');
+        const form = new URLSearchParams(init?.body as string);
+        return new Response(
+          JSON.stringify({ success: form.get('response') === 'good-token', action: 'login' }),
+        );
+      }) as never);
+      const user = await h.repo.createUser({ email: 'lu@example.test', username: 'lu' });
+      const { PasswordService } = await import('../../src/providers/local.provider.js');
+      await h.repo.setPassword(user.id, await h.app.get(PasswordService).hash(GOOD));
+      const login = (extra: Record<string, string>) =>
+        http.post(`${B}/login/local`).send({ identifier: 'lu', password: GOOD, ...extra });
+      await login({}).expect(403);
+      await login({ captchaToken: 'bad-token' }).expect(403);
+      await login({ captchaToken: 'good-token' }).expect(200);
+      captchaUp = false;
+      await login({ captchaToken: 'good-token' }).expect(503);
+      expect(h.repo.events.filter((e) => e.type === 'LOGIN_FAILED')).toHaveLength(3);
+    } finally {
+      await h.app.close();
+    }
   });
 });

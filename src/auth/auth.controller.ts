@@ -13,9 +13,11 @@ import {
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  AllowAnySession,
   CsrfGuard,
   CurrentSession,
   parseCookies,
+  RateLimit,
   SessionGuard,
   type StoredSession,
 } from '@konnectere/bff-kit';
@@ -132,6 +134,8 @@ export class AuthController {
 
   @Post('login/local')
   @HttpCode(200)
+  // Además del límite `auth` por IP: tope corto por IP para frenar el password spraying.
+  @RateLimit({ max: 10, windowMs: 60_000, key: 'ip' })
   @ApiOperation({ summary: 'Login con usuario y contraseña (proveedor local)' })
   async loginLocal(
     @Body() body: unknown,
@@ -144,6 +148,7 @@ export class AuthController {
       identifier: input.identifier,
       password: input.password,
       returnTo: input.returnTo,
+      captchaToken: input.captchaToken,
       previousSid: this.sidOf(req),
       meta: this.loginMeta(req, res),
     });
@@ -153,6 +158,8 @@ export class AuthController {
 
   @Post('password/forgot')
   @HttpCode(202)
+  // Cada pedido puede mandar un email: cupo chico por IP.
+  @RateLimit({ max: 5, windowMs: 15 * 60_000, key: 'ip' })
   @ApiOperation({
     summary: 'Solicita reset de contraseña (siempre 202, no revela si el usuario existe)',
   })
@@ -172,6 +179,7 @@ export class AuthController {
 
   @Get('session')
   @UseGuards(SessionGuard)
+  @AllowAnySession()
   @ApiCookieAuth(SESSION_SECURITY_SCHEME)
   @ApiOperation({ summary: 'Sesión pública (sin tokens); refresca y desliza el vencimiento' })
   async session(
@@ -188,6 +196,9 @@ export class AuthController {
   @Post('refresh')
   @HttpCode(200)
   @UseGuards(SessionGuard, CsrfGuard)
+  @AllowAnySession()
+  // Cada refresh pega al IdP: tope por sesión e IP.
+  @RateLimit({ max: 20, windowMs: 60_000, key: 'ip+session' })
   @ApiCookieAuth(SESSION_SECURITY_SCHEME)
   @ApiOperation({ summary: 'Refresca los tokens del IdP (sólo OIDC con refresh token)' })
   async refresh(
@@ -207,6 +218,9 @@ export class AuthController {
   @Post('session/permissions/refresh')
   @HttpCode(200)
   @UseGuards(SessionGuard, CsrfGuard)
+  @AllowAnySession()
+  // Recarga forzada: base de datos y endpoint de permisos externo.
+  @RateLimit({ max: 10, windowMs: 60_000, key: 'ip+session' })
   @ApiCookieAuth(SESSION_SECURITY_SCHEME)
   @ApiOperation({ summary: 'Fuerza la recarga de permisos (base de datos y endpoint)' })
   async refreshPermissions(
@@ -222,6 +236,7 @@ export class AuthController {
   @Post('logout')
   @HttpCode(200)
   @UseGuards(SessionGuard, CsrfGuard)
+  @AllowAnySession()
   @ApiCookieAuth(SESSION_SECURITY_SCHEME)
   @ApiOperation({ summary: 'Cierra la sesión; devuelve endSessionUrl si el proveedor lo soporta' })
   async logout(

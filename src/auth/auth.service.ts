@@ -3,54 +3,38 @@ import {
   Inject,
   Injectable,
   Logger,
+  ServiceUnavailableException,
   UnauthorizedException,
   ForbiddenException,
 } from '@nestjs/common';
-import { SessionStore, type SessionHandle } from '@konnectere/bff-kit';
+import { SessionStore } from '@konnectere/bff-kit';
 import { resolveReturnTo } from '../common/return-to.js';
 import { APP_CONFIG, type AppConfig } from '../config/app-config.js';
 import { SecurityAudit } from '../audit/security-audit.service.js';
 import { SessionRevoker } from '../admin/session-revoker.js';
 import { LoginEventsService, type RequestMeta } from '../events/login-events.service.js';
 import { InvalidCredentialsError } from '../providers/local.provider.js';
+import { isIdpUnavailable } from '../providers/oidc.port.js';
 import { ProviderRegistry } from '../providers/provider.registry.js';
 import type { PublicProvider } from '../providers/provider.types.js';
+import { CAPTCHA_VERIFIER, enforceCaptcha, type CaptchaVerifier } from '../security/captcha.js';
 import { SecurityEvents } from '../security/security-events.service.js';
 import { slidingExpiry, type SessionTtl } from '../session/session-policy.js';
 import { SecuritySettings } from '../config/security-settings.js';
-import { type AuthSession, toPublicSession, type PublicSession } from './auth-session.js';
+import { type AuthSession, toPublicSession } from './auth-session.js';
 import { SessionPermissions } from './session-permissions.js';
 import { buildLoginSession } from './login-session.js';
 import { IdentityService } from './identity.service.js';
 import { LoginStateService } from './login-state.service.js';
+import type {
+  LocalLoginInput,
+  LoginResult,
+  OidcCallbackInput,
+  SessionResult,
+} from './auth.types.js';
+import { revokeAtIdp } from './idp-revocation.js';
 
-export interface LoginResult {
-  handle: SessionHandle;
-  session: PublicSession;
-  returnTo: string;
-}
-
-export interface OidcCallbackInput {
-  providerId: string;
-  search: string;
-  stateCookie: string | undefined;
-  previousSid: string | undefined;
-  meta: RequestMeta;
-}
-
-export interface LocalLoginInput {
-  providerId: string | undefined;
-  identifier: string;
-  password: string;
-  returnTo: string | undefined;
-  previousSid: string | undefined;
-  meta: RequestMeta;
-}
-
-export interface SessionResult {
-  handle: SessionHandle;
-  session: PublicSession;
-}
+export type { LocalLoginInput, LoginResult, OidcCallbackInput, SessionResult };
 
 @Injectable()
 export class AuthService {
@@ -69,6 +53,7 @@ export class AuthService {
     private readonly security: SecuritySettings,
     private readonly securityEvents: SecurityEvents,
     private readonly audit: SecurityAudit,
+    @Inject(CAPTCHA_VERIFIER) private readonly captcha: CaptchaVerifier,
   ) {}
 
   /** TTL de sesión vigente: la inactividad máxima de admin-bff (si está) acotada por el TTL absoluto. */
@@ -219,6 +204,10 @@ export class AuthService {
     const returnTo = this.returnTo(input.returnTo);
     const provider = this.registry.local(input.providerId);
     const id = provider.config.id;
+    // Captcha antes de tocar la contraseña: sin token válido no se gasta un intento ni se revela nada.
+    await enforceCaptcha(this.captcha, { token: input.captchaToken, ...meta }, () =>
+      this.recordFailure(id, 'local', 'anonymous', meta),
+    );
     const user = await provider.authenticate(identifier, password).catch((error: unknown) => {
       const subject =
         error instanceof InvalidCredentialsError ? (error.userId ?? 'anonymous') : 'anonymous';
@@ -341,6 +330,7 @@ export class AuthService {
       ...meta,
     });
     if (session.authMethod !== 'oidc') return null;
+    await revokeAtIdp(this.registry, session, this.logger);
     try {
       const provider = this.registry.oidc(session.provider);
       if (!provider.config.endSession) return null;
@@ -371,7 +361,8 @@ export class AuthService {
 
   /**
    * Refresca los tokens del IdP de la sesión (deduplicado por `sid` dentro del proceso) y recalcula permisos.
-   * No persiste: lo hace quien llama. Si el IdP lo rechaza destruye la sesión y lanza 401 genérico.
+   * No persiste: lo hace quien llama. Si el IdP lo rechaza (`invalid_grant`, 4xx) destruye la sesión y lanza 401
+   * genérico; si no está disponible (red, timeout, 5xx) conserva la sesión y lanza 503.
    */
   refreshTokens(sid: string, session: AuthSession, meta: RequestMeta): Promise<AuthSession> {
     const inFlight = this.refreshing.get(sid);
@@ -403,9 +394,15 @@ export class AuthService {
     try {
       result = await this.registry.oidc(session.provider).refresh(refreshToken);
     } catch (error) {
-      this.logger.warn(
-        `Refresh falló (${session.provider}): ${error instanceof Error ? error.message : 'error'}`,
-      );
+      const message = error instanceof Error ? error.message : 'error';
+      if (isIdpUnavailable(error)) {
+        // Red caída, timeout o 5xx del IdP: el refresh token sigue siendo válido, la sesión se conserva.
+        this.logger.warn(`Refresh no disponible (${session.provider}): ${message}`);
+        throw new ServiceUnavailableException(
+          'El proveedor de identidad no está disponible; reintentá en unos segundos',
+        );
+      }
+      this.logger.warn(`Refresh rechazado (${session.provider}): ${message}`);
       return fail('No se pudo refrescar la sesión');
     }
     if (result.identity.subject !== session.subject)
