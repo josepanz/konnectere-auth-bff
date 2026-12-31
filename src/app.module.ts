@@ -32,6 +32,7 @@ import { PrismaAdminRepository } from './admin/prisma-admin.repository.js';
 import { SessionRevoker } from './admin/session-revoker.js';
 import { AuthController } from './auth/auth.controller.js';
 import { AuthService } from './auth/auth.service.js';
+import { StepUpService } from './auth/step-up.service.js';
 import { InternalSessionController } from './auth/internal-session.controller.js';
 import { SessionTokenService } from './auth/session-token.service.js';
 import { SessionPermissions } from './auth/session-permissions.js';
@@ -125,10 +126,7 @@ export class AppModule implements NestModule {
           useFactory: (settings: SecuritySettings) =>
             new PasswordService(config.argon2, () => settings.passwordMinLength()),
         },
-        {
-          provide: LoginStateService,
-          useFactory: () => new LoginStateService(config.loginStateSecret),
-        },
+        { provide: LoginStateService, useValue: new LoginStateService(config.loginStateSecret) },
         {
           provide: ProviderRegistry,
           inject: [OidcPortFactory, AuthRepository, PasswordService, Notifier],
@@ -140,6 +138,7 @@ export class AppModule implements NestModule {
         LoginEventsService,
         SessionPermissions,
         AuthService,
+        StepUpService,
         SessionTokenService,
         SessionRevoker,
         AdminService,

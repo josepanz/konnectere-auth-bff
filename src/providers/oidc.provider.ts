@@ -1,7 +1,7 @@
 import { extractBoolean, extractFirst, extractStrings } from '../common/claim-path.js';
 import { decodeJwtPayload } from '../common/jwt.js';
 import type { OidcProviderConfig } from '../config/providers-config.js';
-import type { OidcAuthorization, OidcPort, OidcTokenSet } from './oidc.port.js';
+import type { OidcAuthorization, OidcExchangeChecks, OidcPort, OidcTokenSet } from './oidc.port.js';
 import type { AuthProvider, ExternalIdentity, PublicProvider } from './provider.types.js';
 
 export interface OidcLoginResult {
@@ -33,18 +33,18 @@ export class OidcProvider implements AuthProvider<OidcProviderConfig> {
     };
   }
 
-  begin(): Promise<OidcAuthorization> {
+  /** Arma la autorización; con `stepUp` agrega `acr_values` y, si hay, `max_age`. */
+  begin(stepUp?: { acr: string; maxAge?: number }): Promise<OidcAuthorization> {
     return this.port.createAuthorization({
       redirectUri: this.config.redirectUri,
       scope: this.config.scopes,
       ...(this.config.resource ? { resource: this.config.resource } : {}),
+      ...(stepUp ? { acrValues: stepUp.acr } : {}),
+      ...(stepUp?.maxAge !== undefined ? { maxAge: stepUp.maxAge } : {}),
     });
   }
 
-  async complete(
-    search: string,
-    checks: { codeVerifier: string; state: string; nonce: string },
-  ): Promise<OidcLoginResult> {
+  async complete(search: string, checks: OidcExchangeChecks): Promise<OidcLoginResult> {
     const callbackUrl = new URL(this.config.redirectUri);
     callbackUrl.search = search;
     return await this.normalize(await this.port.exchange(callbackUrl, checks));

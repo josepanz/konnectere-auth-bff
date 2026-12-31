@@ -82,6 +82,20 @@ Cada rechazo emite el evento de auditoría `CSRF_REJECTED` (`reason`: `origin-no
 `same-site-not-allowed`, `no-origin-with-session` o `token`). Contrato completo: `docs/guide/cookies-y-csrf.md` de
 konnectere-platform.
 
+### Reautenticación reforzada (step-up)
+
+`GET /step-up` arranca un login contra el IdP de la sesión con `acr_values` y `max_age`, y el callback valida lo que
+devuelve (ver [endpoints.md](endpoints.md#3bis-get-apiauthv1step-up)). Las variables son las mismas que lee
+`@RequireStrongAuth` de bff-kit en los demás BFFs: conviene definirlas igual en toda la instancia. Un valor inválido
+frena el arranque. Fuente: `src/auth/step-up.ts`.
+
+| Variable                     | Por defecto                                                | Uso                                                                                             |
+| ---------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `STEP_UP_ACR`                | `urn:guardian:acr:2`                                       | `acr` pedido cuando `GET /step-up` no trae `acr`.                                               |
+| `STEP_UP_ACR_LEVELS`         | `urn:guardian:acr:1,urn:guardian:acr:2,urn:guardian:acr:3` | Niveles de menor a mayor. Solo se aceptan estos (o `STEP_UP_ACR`); uno más alto también cumple. |
+| `STEP_UP_MAX_AGE_SECONDS`    | `900`                                                      | `max_age` cuando el pedido no trae `maxAge`; `none` = no se manda `max_age`.                    |
+| `STEP_UP_CLOCK_SKEW_SECONDS` | `30`                                                       | Tolerancia de reloj al comparar `auth_time`.                                                    |
+
 ## 4. Rate limit y hashing
 
 | Variable                 | Tipo       | Default | Req. | Descripción                                                 | Ejemplo                     |
