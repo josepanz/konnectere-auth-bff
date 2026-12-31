@@ -1,3 +1,9 @@
+## [1.12.0](https://github.com/konnectere/konnectere-auth-bff/compare/v1.11.0...v1.12.0) (2026-12-31)
+
+### Features
+
+* **auth:** step-up route with acr_values and max_age (RFC 9470) ([28b82c5](https://github.com/konnectere/konnectere-auth-bff/commit/28b82c57e838b7cc96584d8fc29e43720266da4d))
+
 ## [1.11.0](https://github.com/konnectere/konnectere-auth-bff/compare/v1.10.0...v1.11.0) (2026-12-31)
 
 ### Features

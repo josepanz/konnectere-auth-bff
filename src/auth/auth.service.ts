@@ -33,6 +33,7 @@ import type {
   SessionResult,
 } from './auth.types.js';
 import { revokeAtIdp } from './idp-revocation.js';
+import { StepUpService } from './step-up.service.js';
 
 export type { LocalLoginInput, LoginResult, OidcCallbackInput, SessionResult };
 
@@ -54,6 +55,7 @@ export class AuthService {
     private readonly securityEvents: SecurityEvents,
     private readonly audit: SecurityAudit,
     @Inject(CAPTCHA_VERIFIER) private readonly captcha: CaptchaVerifier,
+    private readonly stepUps: StepUpService,
   ) {}
 
   /** TTL de sesión vigente: la inactividad máxima de admin-bff (si está) acotada por el TTL absoluto. */
@@ -110,6 +112,7 @@ export class AuthService {
         codeVerifier: state.codeVerifier,
         state: state.state,
         nonce: state.nonce,
+        ...(state.stepUp?.maxAge !== undefined ? { maxAge: state.stepUp.maxAge } : {}),
       })
       .catch((error: unknown) => {
         this.logger.warn(
@@ -117,6 +120,10 @@ export class AuthService {
         );
         return fail('No se pudo completar el login');
       });
+    // Step-up: antes de tocar la sesión anterior (si falla, no se eleva ni se reemplaza).
+    const authContext = this.stepUps.verify(state.stepUp, result, () =>
+      fail('El proveedor no cumplió la autenticación reforzada pedida', result.identity.subject),
+    );
     const user = await this.identities
       .resolveUser(provider.config, result.identity, meta)
       .catch((error: unknown) => {
@@ -153,6 +160,7 @@ export class AuthService {
       avatarUrl: user.avatarUrl,
       resolution,
       policy: await this.policy(),
+      ...authContext,
       tokens: {
         accessToken: result.tokens.accessToken,
         ...(result.tokens.refreshToken ? { refreshToken: result.tokens.refreshToken } : {}),
