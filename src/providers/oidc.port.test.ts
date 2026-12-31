@@ -7,6 +7,7 @@ import { AccessTokenError } from './access-token.js';
 import {
   OpenIdClientPortFactory,
   authorizationParameters,
+  isIdpUnavailable,
   resourceParameters,
   type OidcPort,
 } from './oidc.port.js';
@@ -40,6 +41,9 @@ describe('OpenIdClientPort contra un IdP falso', () => {
   let jwk: JWK;
   const tokenRequests: URLSearchParams[] = [];
   let nextAccessToken = '';
+  /** Respuesta forzada del endpoint de tokens (simula invalid_grant o un 5xx). */
+  let tokenReply: { status: number; body: unknown } | undefined;
+  const revocations: URLSearchParams[] = [];
   let port: OidcPort;
   let cfg: OidcProviderConfig;
 
@@ -75,15 +79,22 @@ describe('OpenIdClientPort contra un IdP falso', () => {
             authorization_endpoint: `${issuer}/oauth2/authorize`,
             token_endpoint: `${issuer}/oauth2/token`,
             jwks_uri: `${issuer}/jwks`,
+            revocation_endpoint: `${issuer}/oauth2/revoke`,
             response_types_supported: ['code'],
             subject_types_supported: ['public'],
             id_token_signing_alg_values_supported: ['RS256'],
           });
         }
         if (req.url === '/jwks') return json(200, { keys: [jwk] });
+        if (req.url === '/oauth2/revoke' && req.method === 'POST') {
+          revocations.push(new URLSearchParams(await body(req)));
+          res.writeHead(200);
+          return res.end();
+        }
         if (req.url === '/oauth2/token' && req.method === 'POST') {
           const form = new URLSearchParams(await body(req));
           tokenRequests.push(form);
+          if (tokenReply) return json(tokenReply.status, tokenReply.body);
           const idToken =
             form.get('grant_type') === 'authorization_code'
               ? await sign({ sub: 'usr_1', nonce: 'n-1', email: 'ana@acme.test' }, 'cl_acme')
@@ -154,6 +165,30 @@ describe('OpenIdClientPort contra un IdP falso', () => {
     expect(refresh.get('grant_type')).toBe('refresh_token');
     expect(refresh.get('refresh_token')).toBe('grt1_prev');
     expect(refresh.getAll('resource')).toEqual([API, BILLING]);
+  });
+
+  it('clasifica el fallo del refresh: invalid_grant es definitivo, 5xx y red son transitorios', async () => {
+    tokenReply = { status: 400, body: { error: 'invalid_grant' } };
+    const rejected = await port.refresh('grt1_prev').catch((e: unknown) => e);
+    expect(isIdpUnavailable(rejected)).toBe(false);
+    tokenReply = { status: 503, body: { error: 'temporarily_unavailable' } };
+    const unavailable = await port.refresh('grt1_prev').catch((e: unknown) => e);
+    expect(isIdpUnavailable(unavailable)).toBe(true);
+    tokenReply = undefined;
+    expect(isIdpUnavailable(new TypeError('fetch failed'))).toBe(true);
+    expect(isIdpUnavailable(Object.assign(new Error('x'), { cause: { code: 'ETIMEDOUT' } }))).toBe(
+      true,
+    );
+    expect(isIdpUnavailable(Object.assign(new Error('x'), { name: 'TimeoutError' }))).toBe(true);
+    expect(isIdpUnavailable(new Error('invalid_grant'))).toBe(false);
+    expect(isIdpUnavailable(undefined)).toBe(false);
+  });
+
+  it('revoca el refresh token en el revocation_endpoint (RFC 7009)', async () => {
+    await expect(port.revoke('grt1_prev', 'refresh_token')).resolves.toBe(true);
+    const sent = revocations.at(-1) as URLSearchParams;
+    expect(sent.get('token')).toBe('grt1_prev');
+    expect(sent.get('token_type_hint')).toBe('refresh_token');
   });
 
   it('verifica el access token con el JWKS del discovery', async () => {

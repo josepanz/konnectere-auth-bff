@@ -39,6 +39,11 @@ export interface OidcPort {
    */
   verifyAccessToken(accessToken: string): Promise<Record<string, unknown>>;
   clientCredentials(): Promise<{ accessToken: string; expiresIn: number }>;
+  /**
+   * Revoca un token en el IdP (RFC 7009) vía `revocation_endpoint` del discovery. `false` si el IdP no lo publica.
+   * Lanza si el IdP responde error o no está disponible (quien llama decide; el logout no se bloquea por esto).
+   */
+  revoke(token: string, hint: 'refresh_token' | 'access_token'): Promise<boolean>;
   /** `null` si el IdP no expone `end_session_endpoint`. */
   endSessionUrl(params: {
     idTokenHint?: string;
@@ -46,6 +51,51 @@ export interface OidcPort {
   }): Promise<URL | null>;
   /** Verifica que el discovery responde (readiness). */
   ready(): Promise<void>;
+}
+
+const NETWORK_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_SOCKET',
+  'UND_ERR_HEADERS_TIMEOUT',
+]);
+
+function statusOf(error: { status?: unknown; cause?: unknown }): number | undefined {
+  if (typeof error.status === 'number') return error.status;
+  const cause = error.cause as { status?: unknown } | undefined;
+  return cause && typeof cause === 'object' && typeof cause.status === 'number'
+    ? cause.status
+    : undefined;
+}
+
+function codeOf(error: { code?: unknown; cause?: unknown }): string | undefined {
+  if (typeof error.code === 'string') return error.code;
+  const cause = error.cause as { code?: unknown } | undefined;
+  return cause && typeof cause === 'object' && typeof cause.code === 'string'
+    ? cause.code
+    : undefined;
+}
+
+/**
+ * `true` si el fallo de una llamada al IdP es transitorio (red caída, timeout o 5xx): la sesión del usuario se conserva
+ * y se responde 503. Cualquier otra cosa (`invalid_grant`, otro 4xx, tokens que no validan) es un rechazo definitivo.
+ */
+export function isIdpUnavailable(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const e = error as { name?: unknown; status?: unknown; code?: unknown; cause?: unknown };
+  const status = statusOf(e);
+  if (status !== undefined) return status >= 500;
+  if (e.name === 'AbortError' || e.name === 'TimeoutError') return true;
+  const code = codeOf(e);
+  if (code !== undefined && NETWORK_CODES.has(code)) return true;
+  // undici: `TypeError: fetch failed` cuando no hay conexión con el IdP.
+  return error instanceof TypeError && /fetch failed/i.test(error.message);
 }
 
 /** `resource` repetido por cada indicador (RFC 8707 §2), para la autorización y el endpoint de tokens. */
@@ -172,6 +222,13 @@ class OpenIdClientPort implements OidcPort {
     const config = await this.discover();
     const tokens = await client.clientCredentialsGrant(config);
     return { accessToken: tokens.access_token, expiresIn: tokens.expires_in ?? 300 };
+  }
+
+  async revoke(token: string, hint: 'refresh_token' | 'access_token'): Promise<boolean> {
+    const config = await this.discover();
+    if (!config.serverMetadata().revocation_endpoint) return false;
+    await client.tokenRevocation(config, token, { token_type_hint: hint });
+    return true;
   }
 
   async endSessionUrl(params: {
