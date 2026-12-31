@@ -2,6 +2,18 @@ import { z } from 'zod';
 
 export const returnToQuery = z.object({ returnTo: z.string().max(2048).optional() });
 
+/** `GET /step-up`: `acr` y `maxAge` (segundos, 0..86400) opcionales; sin ellos rigen `STEP_UP_ACR`/`STEP_UP_MAX_AGE_SECONDS`. */
+export const stepUpQuery = z.strictObject({
+  acr: z.string().min(1).max(256).optional(),
+  maxAge: z
+    .string()
+    .regex(/^\d{1,5}$/)
+    .transform(Number)
+    .pipe(z.number().int().min(0).max(86_400))
+    .optional(),
+  returnTo: z.string().max(2048).optional(),
+});
+
 export const localLoginBody = z.object({
   provider: z.string().max(32).optional(),
   identifier: z.string().min(1).max(254),

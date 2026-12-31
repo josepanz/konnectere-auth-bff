@@ -17,6 +17,9 @@ export interface LoginSessionInput {
   resolution: Resolution;
   tokens: AuthSession['tokens'];
   policy: SessionTtl;
+  /** `acr` y `auth_time` del id_token (solo OIDC). */
+  acr?: string | undefined;
+  authTime?: number | undefined;
 }
 
 /** Datos de la sesión nueva tras un login (OIDC o local): identidad, permisos resueltos y tokens. */
@@ -40,5 +43,7 @@ export function buildLoginSession(input: LoginSessionInput): NewSession & Partia
     expiresAt: slidingExpiry(now, input.policy, now),
     createdAt: now,
     tokens: input.tokens,
+    ...(input.acr ? { acr: input.acr } : {}),
+    ...(input.authTime !== undefined ? { authTime: input.authTime } : {}),
   };
 }

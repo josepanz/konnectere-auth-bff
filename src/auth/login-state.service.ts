@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { EncryptJWT, jwtDecrypt } from 'jose';
+import type { StepUpRequest } from './step-up.js';
 
 export interface LoginState {
   providerId: string;
@@ -7,6 +8,18 @@ export interface LoginState {
   nonce: string;
   codeVerifier: string;
   returnTo: string;
+  /** Presente solo en un step-up: lo pedido y el sujeto de la sesión que lo pidió. */
+  stepUp?: StepUpRequest;
+}
+
+function stepUpOf(value: unknown): StepUpRequest | undefined | null {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'object' || value === null) return null;
+  const { acr, maxAge, subject } = value as Record<string, unknown>;
+  if (typeof acr !== 'string' || typeof subject !== 'string') return null;
+  if (maxAge !== undefined && (typeof maxAge !== 'number' || !Number.isInteger(maxAge)))
+    return null;
+  return { acr, subject, ...(typeof maxAge === 'number' ? { maxAge } : {}) };
 }
 
 const LIFETIME_SECONDS = 600;
@@ -41,14 +54,16 @@ export class LoginStateService {
         contentEncryptionAlgorithms: ['A256GCM'],
       });
       const { providerId, state, nonce, codeVerifier, returnTo } = payload;
+      const stepUp = stepUpOf(payload.stepUp);
       if (
         typeof providerId === 'string' &&
         typeof state === 'string' &&
         typeof nonce === 'string' &&
         typeof codeVerifier === 'string' &&
-        typeof returnTo === 'string'
+        typeof returnTo === 'string' &&
+        stepUp !== null
       ) {
-        return { providerId, state, nonce, codeVerifier, returnTo };
+        return { providerId, state, nonce, codeVerifier, returnTo, ...(stepUp ? { stepUp } : {}) };
       }
       return null;
     } catch {

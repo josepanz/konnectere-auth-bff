@@ -128,7 +128,7 @@ export interface FakePortState {
   revoked: { token: string; hint: string }[];
   revocation: boolean;
   revokeError?: Error;
-  lastCheck?: { codeVerifier: string; state: string; nonce: string };
+  lastCheck?: { codeVerifier: string; state: string; nonce: string; maxAge?: number };
 }
 
 export class FakeOidcPort implements OidcPort {
@@ -147,7 +147,11 @@ export class FakeOidcPort implements OidcPort {
       revocation: true,
     };
   }
-  async createAuthorization(params?: { resource?: readonly string[] }): Promise<OidcAuthorization> {
+  async createAuthorization(params?: {
+    resource?: readonly string[];
+    acrValues?: string;
+    maxAge?: number;
+  }): Promise<OidcAuthorization> {
     const state = 'state-' + randomUUID();
     const url = new URL(
       `${this.cfg.issuer}/authorize?client_id=${this.cfg.clientId}&state=${state}`,
@@ -155,6 +159,8 @@ export class FakeOidcPort implements OidcPort {
     for (const [key, value] of resourceParameters(params?.resource)) {
       url.searchParams.append(key, value);
     }
+    if (params?.acrValues) url.searchParams.set('acr_values', params.acrValues);
+    if (params?.maxAge !== undefined) url.searchParams.set('max_age', String(params.maxAge));
     return {
       url,
       state,
@@ -162,7 +168,10 @@ export class FakeOidcPort implements OidcPort {
       codeVerifier: 'verifier-' + randomUUID(),
     };
   }
-  async exchange(_url: URL, checks: { codeVerifier: string; state: string; nonce: string }) {
+  async exchange(
+    _url: URL,
+    checks: { codeVerifier: string; state: string; nonce: string; maxAge?: number },
+  ) {
     this.state.lastCheck = checks;
     if (this.state.exchangeError) throw this.state.exchangeError;
     return this.state.tokens;

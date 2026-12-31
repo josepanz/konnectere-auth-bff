@@ -42,6 +42,7 @@ export ORIGIN=http://localhost:5173 # APP_BASE_URL: las mutaciones con sesión m
 1. [GET /providers](#1-get-apiauthv1providers)
 2. [GET /login/:providerId](#2-get-apiauthv1loginproviderid)
 3. [GET /callback/:providerId](#3-get-apiauthv1callbackproviderid)
+   3bis. [GET /step-up](#3bis-get-apiauthv1step-up)
 4. [POST /login/local](#4-post-apiauthv1loginlocal)
 5. [POST /password/forgot](#5-post-apiauthv1passwordforgot)
 6. [POST /password/reset](#6-post-apiauthv1passwordreset)
@@ -122,7 +123,7 @@ X-Service-Version: 1.2.0
 - **Auth:** cookie `knx_login` (la fija `/login`). No requiere CSRF (es un redirect del IdP).
 - **Path:** `providerId`.
 - **Query:** `code`, `state` y, si aplica, `error` que envía el IdP (no se validan con Zod: se leen de la URL).
-- **Efectos:** canjea el código, valida `state` y `nonce`, resuelve el usuario interno (vincula por email verificado sólo si `LINK_BY_EMAIL=true`), resuelve permisos, **rota** el `sid` (anti fixation), setea `knx_sid` y `knx_csrf`, registra `LOGIN` y redirige.
+- **Efectos:** canjea el código, valida `state` y `nonce` (y, en un step-up, el usuario, el `acr` y el `auth_time`; ver 3bis), guarda en la sesión el `acr` y el `auth_time` del id_token, resuelve el usuario interno (vincula por email verificado sólo si `LINK_BY_EMAIL=true`), resuelve permisos, **rota** el `sid` (anti fixation), setea `knx_sid` y `knx_csrf`, registra `LOGIN` y redirige.
 - **Respuestas:**
   - `302` a `returnTo` con `Set-Cookie: knx_sid=...; HttpOnly`, `Set-Cookie: knx_csrf=...` (legible).
   - `401` `Estado de login inválido o expirado` (sin cookie, `state` no coincide o proveedor distinto).
@@ -135,6 +136,35 @@ X-Service-Version: 1.2.0
 ```bash
 curl -i -b 'knx_login=<sealed-state>' \
   "$AUTH/callback/keycloak?code=<CODE_DEL_IDP>&state=<STATE>"
+```
+
+### 3bis. GET /api/auth/v1/step-up
+
+Reautenticación reforzada (RFC 9470). La usa el front cuando un BFF responde `401 step_up_required` (decorador
+`@RequireStrongAuth` de bff-kit; guía completa en `docs/guide/step-up.md` de konnectere-platform).
+
+- **Auth:** cookie de sesión de un proveedor **OIDC**. Sin CSRF (es una navegación `GET` que solo redirige). Tope 10/min
+  por sesión e IP.
+- **Query (estricta):** `acr` (opcional, por defecto `STEP_UP_ACR`; tiene que estar en `STEP_UP_ACR_LEVELS` o ser
+  `STEP_UP_ACR`), `maxAge` (segundos `0..86400`, opcional, por defecto `STEP_UP_MAX_AGE_SECONDS`), `returnTo` (misma
+  allowlist que `/login`: rutas relativas u orígenes de `ALLOWED_RETURN_ORIGINS`).
+- **Efectos:** `302` al authorize del IdP de la sesión con PKCE, `acr_values=<acr>` y `max_age=<maxAge>`; lo pedido y el
+  sujeto actual quedan sellados en la cookie `knx_login`. El IdP vuelve por `GET /callback/:providerId`, que además de
+  lo habitual exige: mismo `sub` que la sesión, `acr` del id_token igual o mayor que el pedido y, con `maxAge`,
+  `auth_time` presente y dentro de la ventana (tolerancia `STEP_UP_CLOCK_SKEW_SECONDS`). Si cumple, rota la sesión con
+  el `acr` y `authTime` nuevos y redirige a `returnTo`.
+- **Respuestas:**
+  - `302` al IdP (y `Set-Cookie: knx_login=...`).
+  - `400` `returnTo no permitido`, `acr no permitido`, query inválida, o sesión del proveedor local.
+  - `401` sin sesión.
+  - En el callback: `401` `El proveedor no cumplió la autenticación reforzada pedida` (otro usuario, `acr` menor o
+    `auth_time` viejo/ausente). La sesión anterior queda intacta y se registra `LOGIN_FAILED`.
+
+```bash
+curl -i -b 'knx_sid=<SID>' \
+  "$AUTH/step-up?acr=urn:guardian:acr:2&maxAge=300&returnTo=/admin/roles/7"
+# HTTP/1.1 302 Found
+# Location: https://idp.example.com/authorize?...&acr_values=urn%3Aguardian%3Aacr%3A2&max_age=300
 ```
 
 ### 4. POST /api/auth/v1/login/local
