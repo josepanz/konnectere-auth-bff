@@ -10,6 +10,7 @@ import type { PermissionMapper } from '@konnectere/contracts';
 import { z } from 'zod';
 import { stripTrailingSlashes } from '../common/strip-slashes.js';
 import { parseProviders, type ProviderConfig } from './providers-config.js';
+import type { CaptchaConfig } from '../security/captcha.js';
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
 
@@ -84,6 +85,14 @@ const envSchema = z.object({
 
   // API interna M2M: id:sha256hex[,id:sha256hex]
   SERVICE_API_KEYS: z.string().optional(),
+
+  // Captcha del login local (apagado por defecto). `guardian`: siteverify compatible con Turnstile.
+  LOGIN_CAPTCHA_PROVIDER: z.enum(['none', 'guardian']).default('none'),
+  LOGIN_CAPTCHA_SITEVERIFY_URL: z.url().optional(),
+  LOGIN_CAPTCHA_SECRET: z.string().min(1).max(512).optional(),
+  LOGIN_CAPTCHA_ACTION: z.string().max(32).default('login'),
+  LOGIN_CAPTCHA_HOSTNAMES: list.optional(),
+  LOGIN_CAPTCHA_TIMEOUT_MS: z.coerce.number().int().positive().max(30000).default(3000),
 });
 
 export interface AppConfig {
@@ -132,6 +141,8 @@ export interface AppConfig {
    * Sin la variable: `undefined` (los permisos externos ya vienen en formato nativo).
    */
   permissionMapper?: PermissionMapper;
+  /** Captcha del login local; `undefined` = apagado. */
+  captcha?: CaptchaConfig;
 }
 
 export type NotifierConfig =
@@ -240,6 +251,28 @@ function buildAdminSettings(e: Env): AppConfig['adminSettings'] {
   };
 }
 
+function buildCaptcha(e: Env, isProduction: boolean): CaptchaConfig | undefined {
+  if (e.LOGIN_CAPTCHA_PROVIDER === 'none') return undefined;
+  const url = e.LOGIN_CAPTCHA_SITEVERIFY_URL;
+  const secret = e.LOGIN_CAPTCHA_SECRET;
+  if (!url || !secret) {
+    throw new ConfigError(
+      'LOGIN_CAPTCHA_PROVIDER=guardian requiere LOGIN_CAPTCHA_SITEVERIFY_URL y LOGIN_CAPTCHA_SECRET',
+    );
+  }
+  if (isProduction && new URL(url).protocol !== 'https:') {
+    throw new ConfigError('LOGIN_CAPTCHA_SITEVERIFY_URL debe ser https en producción');
+  }
+  return {
+    provider: 'guardian',
+    url,
+    secret,
+    ...(e.LOGIN_CAPTCHA_ACTION ? { action: e.LOGIN_CAPTCHA_ACTION } : {}),
+    ...(e.LOGIN_CAPTCHA_HOSTNAMES ? { hostnames: e.LOGIN_CAPTCHA_HOSTNAMES } : {}),
+    timeoutMs: e.LOGIN_CAPTCHA_TIMEOUT_MS,
+  };
+}
+
 function buildSession(e: Env): AppConfig['session'] {
   if (e.SESSION_STRATEGY === 'redis' && !e.REDIS_URL) {
     throw new ConfigError('SESSION_STRATEGY=redis requiere REDIS_URL');
@@ -336,6 +369,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     contentSecurityEvents: e.CONTENT_SECURITY_EVENTS,
     ...optional('adminSettings', buildAdminSettings(e)),
     ...optional('permissionMapper', buildPermissionMapper(env)),
+    ...optional('captcha', buildCaptcha(e, isProduction)),
   };
 }
 

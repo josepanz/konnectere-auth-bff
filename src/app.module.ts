@@ -4,9 +4,9 @@ import {
   Module,
   type NestModule,
 } from '@nestjs/common';
-import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { APP_FILTER } from '@nestjs/core';
 import { TerminusModule } from '@nestjs/terminus';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import {
   ProblemDetailsFilter,
   RequestIdMiddleware,
@@ -19,6 +19,7 @@ import {
   pinoHttpOptions,
   notifierProvider,
   providerRegistryFactory,
+  abuseProtectionProviders,
   sessionModuleOptions,
   throttlerOptions,
 } from './app.module-options.js';
@@ -89,9 +90,9 @@ export class AppModule implements NestModule {
       ],
       providers: [
         { provide: APP_CONFIG, useValue: config },
-        { provide: APP_GUARD, useClass: ThrottlerGuard },
         { provide: APP_FILTER, useClass: ProblemDetailsFilter },
         { provide: HTTP_FETCH, useValue: globalThis.fetch.bind(globalThis) },
+        ...abuseProtectionProviders(config),
         { provide: PERMISSION_MAPPER, useValue: config.permissionMapper ?? null },
         ...audit.providers,
         {

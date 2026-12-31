@@ -1,6 +1,11 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { CurrentSession, SessionGuard, type StoredSession } from '@konnectere/bff-kit';
+import {
+  AllowAnySession,
+  CurrentSession,
+  SessionGuard,
+  type StoredSession,
+} from '@konnectere/bff-kit';
 import { eventsQuery } from '../auth/auth.dto.js';
 import { SESSION_SECURITY_SCHEME } from '../common/cookies.js';
 import { parseOrBadRequest } from '../common/zod.js';
@@ -9,6 +14,7 @@ import { AuthRepository } from '../repository/auth.repository.js';
 @ApiTags('me')
 @Controller('me')
 @UseGuards(SessionGuard)
+@AllowAnySession()
 @ApiCookieAuth(SESSION_SECURITY_SCHEME)
 export class MeController {
   constructor(private readonly repo: AuthRepository) {}

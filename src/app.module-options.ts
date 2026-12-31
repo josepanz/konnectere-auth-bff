@@ -1,11 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { Provider } from '@nestjs/common';
-import type { ThrottlerModuleOptions } from '@nestjs/throttler';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, type ThrottlerModuleOptions } from '@nestjs/throttler';
 import type { Params } from 'nestjs-pino';
 import {
   activeTraceContext,
+  MemoryRateLimitStore,
+  RATE_LIMIT_STORE,
+  RateLimitGuard,
+  REDIS_CLIENT,
+  RedisRateLimitStore,
   traceLogFields,
+  type RateLimitStore,
+  type RedisCounterLike,
   type RedisLike,
   type SessionModuleOptions,
 } from '@konnectere/bff-kit';
@@ -23,6 +31,7 @@ import { OidcPortFactory } from './providers/oidc.port.js';
 import { OidcProvider } from './providers/oidc.provider.js';
 import { ProviderRegistry, type ProviderFactory } from './providers/provider.registry.js';
 import { AuthRepository } from './repository/auth.repository.js';
+import { CAPTCHA_VERIFIER, captchaVerifierFor } from './security/captcha.js';
 
 const REQUEST_ID = /^[A-Za-z0-9._-]{8,128}$/;
 
@@ -81,6 +90,8 @@ export function sessionModuleOptions(config: AppConfig, redis?: RedisLike): Sess
       serviceKeys: config.serviceKeys,
       cookies: config.cookies,
       origins: config.origins,
+      // Con Redis, el logout revoca la sesión jwt en todos los BFF (denylist por jti hasta su vencimiento).
+      ...(redis ? { redis } : session.redisUrl ? { redisUrl: session.redisUrl } : {}),
       jwt: {
         keys: session.jwtKeys,
         ...(session.jwtActiveKid ? { activeKid: session.jwtActiveKid } : {}),
@@ -154,4 +165,37 @@ export function notifierProvider(config: AppConfig): Provider {
         ? new ContentNotifier(config.notifier, fetchImpl)
         : new LogNotifier(config.notifier.printLinks),
   };
+}
+
+/** Store de `@RateLimit`: Redis (cupo compartido entre réplicas) si el cliente soporta INCR/PEXPIRE/PTTL; si no, memoria. */
+export function rateLimitStoreFor(redis?: RedisLike): RateLimitStore {
+  const client = redis as Partial<RedisCounterLike> | undefined;
+  const counters =
+    typeof client?.incr === 'function' &&
+    typeof client.pexpire === 'function' &&
+    typeof client.pttl === 'function';
+  return counters
+    ? new RedisRateLimitStore(client as RedisCounterLike)
+    : new MemoryRateLimitStore();
+}
+
+/**
+ * Proveedores anti-abuso: throttler global, `@RateLimit` por ruta con su almacén (Redis compartido si el cliente
+ * lo soporta, si no memoria del proceso) y verificador de captcha del login local.
+ */
+export function abuseProtectionProviders(config: AppConfig): Provider[] {
+  return [
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: RateLimitGuard },
+    {
+      provide: RATE_LIMIT_STORE,
+      inject: [{ token: REDIS_CLIENT, optional: true }],
+      useFactory: rateLimitStoreFor,
+    },
+    {
+      provide: CAPTCHA_VERIFIER,
+      inject: [HTTP_FETCH],
+      useFactory: (fetchImpl: FetchLike) => captchaVerifierFor(config.captcha, fetchImpl),
+    },
+  ];
 }
