@@ -41,8 +41,12 @@ import type { RequestMeta } from '../events/login-events.service.js';
 import type { SessionHandle } from '@konnectere/bff-kit';
 import type { AuthSession } from './auth-session.js';
 import { DEVICE_COOKIE_MAX_AGE_SECONDS, resolveDeviceId } from '../security/device.js';
-import { forgotBody, localLoginBody, resetBody, returnToQuery } from './auth.dto.js';
+import { forgotBody, localLoginBody, resetBody, returnToQuery, stepUpQuery } from './auth.dto.js';
 import { AuthService } from './auth.service.js';
+import { StepUpService } from './step-up.service.js';
+
+/** Cupo de rate limit por sesión e IP (refresh, recarga de permisos, step-up). */
+const PER_SESSION_AND_IP = 'ip+session';
 
 export function metaOf(req: Request): RequestMeta {
   return {
@@ -60,6 +64,7 @@ export class AuthController {
 
   constructor(
     private readonly auth: AuthService,
+    private readonly stepUps: StepUpService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {
     this.cookieNames = authCookieNames(config.cookies);
@@ -107,6 +112,27 @@ export class AuthController {
   ): Promise<void> {
     const { returnTo } = parseOrBadRequest(returnToQuery, query);
     const { redirectUrl, stateCookie } = await this.auth.beginOidcLogin(providerId, returnTo);
+    setLoginStateCookie(res, stateCookie, this.config.cookies);
+    res.redirect(302, redirectUrl);
+  }
+
+  @Get('step-up')
+  @UseGuards(SessionGuard)
+  @AllowAnySession()
+  // Cada step-up arranca un login contra el IdP: tope por sesión e IP.
+  @RateLimit({ max: 10, windowMs: 60_000, key: PER_SESSION_AND_IP })
+  @ApiCookieAuth(SESSION_SECURITY_SCHEME)
+  @ApiOperation({
+    summary:
+      'Reautenticación reforzada (RFC 9470): redirige al IdP con acr_values y max_age; vuelve por /callback',
+  })
+  async stepUp(
+    @CurrentSession() stored: StoredSession,
+    @Query() query: unknown,
+    @Res() res: Response,
+  ): Promise<void> {
+    const input = parseOrBadRequest(stepUpQuery, query);
+    const { redirectUrl, stateCookie } = await this.stepUps.begin(stored as AuthSession, input);
     setLoginStateCookie(res, stateCookie, this.config.cookies);
     res.redirect(302, redirectUrl);
   }
@@ -198,7 +224,7 @@ export class AuthController {
   @UseGuards(SessionGuard, CsrfGuard)
   @AllowAnySession()
   // Cada refresh pega al IdP: tope por sesión e IP.
-  @RateLimit({ max: 20, windowMs: 60_000, key: 'ip+session' })
+  @RateLimit({ max: 20, windowMs: 60_000, key: PER_SESSION_AND_IP })
   @ApiCookieAuth(SESSION_SECURITY_SCHEME)
   @ApiOperation({ summary: 'Refresca los tokens del IdP (sólo OIDC con refresh token)' })
   async refresh(
@@ -220,7 +246,7 @@ export class AuthController {
   @UseGuards(SessionGuard, CsrfGuard)
   @AllowAnySession()
   // Recarga forzada: base de datos y endpoint de permisos externo.
-  @RateLimit({ max: 10, windowMs: 60_000, key: 'ip+session' })
+  @RateLimit({ max: 10, windowMs: 60_000, key: PER_SESSION_AND_IP })
   @ApiCookieAuth(SESSION_SECURITY_SCHEME)
   @ApiOperation({ summary: 'Fuerza la recarga de permisos (base de datos y endpoint)' })
   async refreshPermissions(

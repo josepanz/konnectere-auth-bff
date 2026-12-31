@@ -13,6 +13,14 @@ export interface OidcTokenSet {
   idClaims: Record<string, unknown>;
 }
 
+export interface OidcExchangeChecks {
+  codeVerifier: string;
+  state: string;
+  nonce: string;
+  /** Si se pidió `max_age`: el id_token tiene que traer `auth_time` dentro de la ventana. */
+  maxAge?: number;
+}
+
 export interface OidcAuthorization {
   url: URL;
   state: string;
@@ -27,11 +35,11 @@ export interface OidcPort {
     scope: string;
     /** Indicadores de recurso (RFC 8707); se envían como `resource` repetido. */
     resource?: readonly string[];
+    /** Step-up: `acr_values` y `max_age` (OIDC Core §3.1.2.1). */
+    acrValues?: string;
+    maxAge?: number;
   }): Promise<OidcAuthorization>;
-  exchange(
-    callbackUrl: URL,
-    checks: { codeVerifier: string; state: string; nonce: string },
-  ): Promise<OidcTokenSet>;
+  exchange(callbackUrl: URL, checks: OidcExchangeChecks): Promise<OidcTokenSet>;
   refresh(refreshToken: string): Promise<OidcTokenSet>;
   /**
    * Verifica el access token (firma con el JWKS del issuer, `iss`, `aud` = `accessTokenAudience`, `exp`) y devuelve
@@ -113,6 +121,8 @@ export function authorizationParameters(input: {
   state: string;
   nonce: string;
   resource?: readonly string[] | undefined;
+  acrValues?: string | undefined;
+  maxAge?: number | undefined;
 }): URLSearchParams {
   const params = new URLSearchParams({
     redirect_uri: input.redirectUri,
@@ -123,6 +133,8 @@ export function authorizationParameters(input: {
     nonce: input.nonce,
   });
   for (const [key, value] of resourceParameters(input.resource)) params.append(key, value);
+  if (input.acrValues) params.set('acr_values', input.acrValues);
+  if (input.maxAge !== undefined) params.set('max_age', String(input.maxAge));
   return params;
 }
 
@@ -160,6 +172,8 @@ class OpenIdClientPort implements OidcPort {
     redirectUri: string;
     scope: string;
     resource?: readonly string[];
+    acrValues?: string;
+    maxAge?: number;
   }): Promise<OidcAuthorization> {
     const config = await this.discover();
     const codeVerifier = client.randomPKCECodeVerifier();
@@ -174,15 +188,14 @@ class OpenIdClientPort implements OidcPort {
         state,
         nonce,
         resource: params.resource,
+        acrValues: params.acrValues,
+        maxAge: params.maxAge,
       }),
     );
     return { url, state, nonce, codeVerifier };
   }
 
-  async exchange(
-    callbackUrl: URL,
-    checks: { codeVerifier: string; state: string; nonce: string },
-  ): Promise<OidcTokenSet> {
+  async exchange(callbackUrl: URL, checks: OidcExchangeChecks): Promise<OidcTokenSet> {
     const config = await this.discover();
     const tokens = await client.authorizationCodeGrant(
       config,
@@ -192,6 +205,7 @@ class OpenIdClientPort implements OidcPort {
         expectedState: checks.state,
         expectedNonce: checks.nonce,
         idTokenExpected: this.cfg.scopes.split(/\s+/).includes('openid'),
+        ...(checks.maxAge !== undefined ? { maxAge: checks.maxAge } : {}),
       },
       resourceParameters(this.cfg.resource),
     );

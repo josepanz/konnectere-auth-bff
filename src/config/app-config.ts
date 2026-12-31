@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { stripTrailingSlashes } from '../common/strip-slashes.js';
 import { parseProviders, type ProviderConfig } from './providers-config.js';
 import type { CaptchaConfig } from '../security/captcha.js';
+import { stepUpConfigFromEnv, type StepUpConfig } from '../auth/step-up.js';
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
 
@@ -128,6 +129,8 @@ export interface AppConfig {
   providers: ProviderConfig[];
   /** API keys M2M (`id -> sha256 hex`) de la API interna `/internal/*`. */
   serviceKeys: ReadonlyMap<string, string>;
+  /** Reautenticación reforzada (`STEP_UP_*`): acr por defecto, niveles y antigüedad máxima. */
+  stepUp: StepUpConfig;
   notifier: NotifierConfig;
   /** Dispara eventos de seguridad y sincroniza atributos hacia content (requiere `notifier.kind === 'content'`). */
   contentSecurityEvents: boolean;
@@ -360,6 +363,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     passwordResetUrlTemplate:
       e.PASSWORD_RESET_URL_TEMPLATE ?? `${appBaseUrl}/auth/reset-password?token={token}`,
     serviceKeys: parseKeys(e.SERVICE_API_KEYS),
+    stepUp: buildStepUp(env),
     permissionsDbReloadSeconds: e.PERMISSIONS_DB_RELOAD_SECONDS,
     providers: parseProviders(providerIds, env, {
       publicApiUrl,
@@ -371,6 +375,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     ...optional('permissionMapper', buildPermissionMapper(env)),
     ...optional('captcha', buildCaptcha(e, isProduction)),
   };
+}
+
+function buildStepUp(env: Record<string, string | undefined>): StepUpConfig {
+  try {
+    return stepUpConfigFromEnv(env);
+  } catch (error) {
+    throw new ConfigError(error instanceof Error ? error.message : 'STEP_UP_* inválido');
+  }
 }
 
 /** `PERMISSIONS_MAP` inválido o ilegible frena el arranque (nunca se otorgan permisos con una config rota). */

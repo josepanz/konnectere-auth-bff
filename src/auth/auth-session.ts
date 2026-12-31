@@ -11,10 +11,14 @@ export interface AuthSession extends StoredSession {
   endpointFetchedAt?: number;
   /** Cuándo se leyó por última vez la fuente `database` (epoch ms); gobierna la recarga periódica. */
   databaseLoadedAt?: number;
+  /** `acr` del id_token del último login o step-up (lo lee `StrongAuthGuard` de bff-kit). */
+  acr?: string;
+  /** `auth_time` del id_token del último login o step-up, en epoch **segundos**. */
+  authTime?: number;
 }
 
 /** Sesión pública: sin tokens ni datos internos. */
-export type PublicSession = Session & { avatarUrl?: string };
+export type PublicSession = Session & { avatarUrl?: string; acr?: string; authTime?: number };
 
 export function toPublicSession(session: StoredSession): PublicSession {
   const s = session as AuthSession;
@@ -29,5 +33,7 @@ export function toPublicSession(session: StoredSession): PublicSession {
     roles: s.roles,
     permissions: s.permissions,
     expiresAt: s.expiresAt,
+    ...(s.acr ? { acr: s.acr } : {}),
+    ...(s.authTime !== undefined ? { authTime: s.authTime } : {}),
   };
 }
