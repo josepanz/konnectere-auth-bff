@@ -1,3 +1,15 @@
+## [1.11.0-next.1](https://github.com/konnectere/konnectere-auth-bff/compare/v1.10.0...v1.11.0-next.1) (2026-12-31)
+
+### Features
+
+* **auth:** endurece refresh, logout y login local ([9670cfb](https://github.com/konnectere/konnectere-auth-bff/commit/9670cfb51f2bdbd9266b33e600439ac34d401c51))
+
+## [1.11.0-beta.1](https://github.com/konnectere/konnectere-auth-bff/compare/v1.10.0...v1.11.0-beta.1) (2026-12-31)
+
+### Features
+
+* **auth:** endurece refresh, logout y login local ([9670cfb](https://github.com/konnectere/konnectere-auth-bff/commit/9670cfb51f2bdbd9266b33e600439ac34d401c51))
+
 ## [1.10.0](https://github.com/josepanz/konnectere-auth-bff/compare/v1.9.0...v1.10.0) (2026-12-24)
 
 ### Features

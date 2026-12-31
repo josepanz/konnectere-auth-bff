@@ -124,6 +124,10 @@ export interface FakePortState {
   clientCredentialsCalls: number;
   refreshCalls: number;
   verifyCalls: number;
+  /** Tokens revocados (RFC 7009); `revocation: false` simula un IdP sin `revocation_endpoint`. */
+  revoked: { token: string; hint: string }[];
+  revocation: boolean;
+  revokeError?: Error;
   lastCheck?: { codeVerifier: string; state: string; nonce: string };
 }
 
@@ -139,6 +143,8 @@ export class FakeOidcPort implements OidcPort {
       clientCredentialsCalls: 0,
       refreshCalls: 0,
       verifyCalls: 0,
+      revoked: [],
+      revocation: true,
     };
   }
   async createAuthorization(params?: { resource?: readonly string[] }): Promise<OidcAuthorization> {
@@ -178,6 +184,12 @@ export class FakeOidcPort implements OidcPort {
   async clientCredentials() {
     this.state.clientCredentialsCalls += 1;
     return { accessToken: 'm2m-token', expiresIn: 300 };
+  }
+  async revoke(token: string, hint: 'refresh_token' | 'access_token') {
+    if (this.state.revokeError) throw this.state.revokeError;
+    if (!this.state.revocation) return false;
+    this.state.revoked.push({ token, hint });
+    return true;
   }
   async endSessionUrl(p: { idTokenHint?: string; postLogoutRedirectUri: string }) {
     if (!this.state.endSession) return null;
